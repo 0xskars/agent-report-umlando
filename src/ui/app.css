@@ -964,16 +964,16 @@ html.dark .menu-list {
   padding-bottom: 14px;
 }
 
+/* Title and preview take whole lines; chips keep their natural width and the meta takes the rest of theirs. */
 .timeline.is-wide .entry-main {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  flex-flow: row wrap;
   align-items: center;
-  gap: 4px 0;
+  gap: 4px 10px;
 }
 
 .timeline.is-wide .entry-title {
   display: -webkit-box;
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   overflow-wrap: anywhere;
   font-size: 14px;
   white-space: normal;
@@ -982,18 +982,22 @@ html.dark .menu-list {
 }
 
 .timeline.is-wide .chips {
-  grid-column: 1;
+  flex: 0 1 auto;
   max-width: 60cqi;
-  margin-right: 10px;
+}
+
+/* Capped against the row, not the shrink-wrapped chips, so a lone project chip shows in full. */
+.timeline.is-wide .chip.is-project {
+  max-width: 45cqi;
 }
 
 .timeline.is-wide .meta {
-  grid-column: 2;
+  flex: 1 1 0;
 }
 
 .entry-preview {
   display: -webkit-box;
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   overflow: hidden;
   overflow-wrap: anywhere;
   color: var(--text-2);
