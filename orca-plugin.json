@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "umlando",
   "name": "Agent Report Umlando",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Agent report and work log for your coding agents: what each session changed, in which project, branch and hour, with a calendar, timeline, filters and summaries.",
   "icon": "images/icon.png",
   "author": {
@@ -151,25 +151,25 @@
     },
     {
       "path": "images/filters-dark.webp",
-      "alt": "Filter by project and hour: the worklog's Day view filtered to acme/web from 13:00 to 17:00, its rundown down to the matching entries beside a day clock with those hours shaded and other projects faded",
+      "alt": "The Day view filtered to acme/web from 13:00 to 17:00: the rundown shows the matching entries beside a day clock with those hours shaded",
       "caption": "Filter by project and hour",
       "theme": "dark"
     },
     {
       "path": "images/filters-light.webp",
-      "alt": "Filter by project and hour: the worklog's Day view filtered to acme/web from 13:00 to 17:00, its rundown down to the matching entries beside a day clock with those hours shaded and other projects faded",
+      "alt": "The Day view filtered to acme/web from 13:00 to 17:00: the rundown shows the matching entries beside a day clock with those hours shaded",
       "caption": "Filter by project and hour",
       "theme": "light"
     },
     {
       "path": "images/week-dark.webp",
-      "alt": "The whole week at a glance: the worklog's Days view set to 7 days, quiet days folded slim, with the 1, 2, 3 or 7 days control, a week digest and counts by project",
+      "alt": "The Days view set to 7 days: quiet days fold slim, with the 1, 2, 3 or 7 days control, a week digest and counts by project",
       "caption": "The whole week at a glance",
       "theme": "dark"
     },
     {
       "path": "images/week-light.webp",
-      "alt": "The whole week at a glance: the worklog's Days view set to 7 days, quiet days folded slim, with the 1, 2, 3 or 7 days control, a week digest and counts by project",
+      "alt": "The Days view set to 7 days: quiet days fold slim, with the 1, 2, 3 or 7 days control, a week digest and counts by project",
       "caption": "The whole week at a glance",
       "theme": "light"
     }
