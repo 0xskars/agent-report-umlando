@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Large view: **Day** reads as the panel's rundown, wider, with a line or two of each entry's notes, beside a slim day clock. The clock spans only the hours the day's work covers, puts overlapping entries side by side, keeps short ones easy to click and shows a block's whole title on hover; clicking a block scrolls the rundown to its entry.
 - Large view: **Week** is now **Days**, with **1 · 2 · 3 · 7** to pick how many days show. 1, 2 or 3 days end on the chosen day in wide, readable columns, each row with its time, title and a line of project, agent and status; 7 is the week, Monday to Sunday, where days with nothing logged fold to a slim column so busy ones get the room. ← and → move by the days shown. **Summarize** writes up the day with 1 and the week with 7.
 
+### Fixed
+
+- Projects per repository: while several agents work in the same folder, an entry is no longer labelled with a repository another agent committed to; only the files the agent itself edited name the project, and no commits are attached.
+
 ## [0.1.1] - 2026-12-06
 
 ### Changed

@@ -203,6 +203,11 @@ export function sweep(lives: readonly Live[], now: number): { keep: Live[]; stal
   return { keep, stale }
 }
 
+/** Whether another pane's span in the same workspace overlapped one begun at `startedAt`: still open, or ended since. */
+export function overlapsOthers(lives: readonly Live[], live: Live, startedAt: number): boolean {
+  return live.workspaceId !== null && lives.some((l) => l.paneKey !== live.paneKey && l.workspaceId === live.workspaceId && (l.closedAt === null || l.closedAt >= startedAt))
+}
+
 /** An entry whose span went quiet, ended at its last word. */
 export const closeStale = (entry: Entry, live: Live): Entry =>
   entry.endedAt !== null ? entry : { ...entry, endedAt: live.lastAt, activeMs: entry.activeMs + (live.workingSince === null ? 0 : Math.max(0, live.lastAt - live.workingSince)) }

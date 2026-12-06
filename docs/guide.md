@@ -88,7 +88,7 @@ Filters stay as you change days.
 An entry is labelled with the repository it touched, even when the agent works in a folder workspace that holds several repos:
 
 1. From the report's `cwd`: the repository root containing it, named as Orca names that project, else by its folder name.
-2. Else from the one repository in that folder that got commits during the entry's span.
+2. Else from the one repository in that folder that got commits during the entry's span. While another agent works in the same folder, commits could be either's, so only the files this agent edited count, and no commits are attached.
 3. If several repositories got commits, or none, the workspace's name stays.
 
 To fix a label, choose **Move to project** from the entry's ⋯ menu.

@@ -207,6 +207,42 @@ test('in a folder of several repositories, entries name the one they touched', a
   }
 })
 
+test('while two agents work in the same folder, a commit labels neither entry; one alone is still labelled', async () => {
+  const folder = await folderWithRepos()
+  const commit = async (name: string, file: string, subject: string): Promise<void> => {
+    await writeFile(`${folder}/${name}/${file}`, `${subject}\n`)
+    await git(`${folder}/${name}`, 'add', '.')
+    await git(`${folder}/${name}`, 'commit', '-qm', subject)
+  }
+  try {
+    const FOLDER = { id: 'ws-all', kind: 'folder', name: 'Work', project: null, path: folder, branch: null, hostId: 'local' }
+    const w = await mount({}, { workspaces: [FOLDER] })
+    const pane = (paneKey: string, terminalId: string) => ({ workspaceId: 'ws-all', paneKey, terminalId, title: 'π' })
+    const entryOf = (paneKey: string): Entry => today(w).find((e) => e.paneKey === paneKey)!
+
+    // Alone in the folder, a span takes the repository it committed to.
+    await w.emit('agent.status.changed', status('working', pane('pane-solo', 't-solo')))
+    await commit('acme-docs', 'guide.md', 'Write the guide')
+    await w.emit('agent.status.changed', status('done', pane('pane-solo', 't-solo')))
+    const solo = entryOf('pane-solo')
+    assert.deepEqual([solo.project, solo.repo], ['acme-docs', 'acme/docs'])
+    assert.deepEqual(solo.commits.map((c) => c.subject), ['Write the guide'])
+
+    // Two at once: the commit could be either's, so both keep the folder's name and get no commits.
+    await w.emit('agent.status.changed', status('working', pane('pane-a', 't-a')))
+    await w.emit('agent.status.changed', status('working', pane('pane-b', 't-b')))
+    await commit('acme-api', 'limit.ts', 'Add rate limit')
+    await w.emit('agent.status.changed', status('done', pane('pane-a', 't-a')))
+    await w.emit('agent.status.changed', status('done', pane('pane-b', 't-b')))
+    for (const key of ['pane-a', 'pane-b']) {
+      const entry = entryOf(key)
+      assert.deepEqual([entry.project, entry.repo, entry.commits, entry.files], ['Work', null, [], []], key)
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
 test('the Guide opens once, on a fresh install only; an upgrade just sets the flag', async () => {
   const fresh = await mount()
   const asked = await Promise.all([fresh.request('guide.firstRun'), fresh.request('guide.firstRun')])

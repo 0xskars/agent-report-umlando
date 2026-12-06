@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { editedFile, GAP_MS, placeOfPath, reportTarget, stepStatus, sweep, withWork, STALE_MS, type Live, type Place, type StepContext } from './capture'
+import { editedFile, GAP_MS, overlapsOthers, placeOfPath, reportTarget, stepStatus, sweep, withWork, STALE_MS, type Live, type Place, type StepContext } from './capture'
 
 const T0 = new Date(2026, 11, 5, 9, 0).getTime()
 const MIN = 60_000
@@ -77,6 +77,16 @@ test('sweep keeps open and recently ended spans, and hands back quiet ones', () 
   const { keep, stale } = sweep([live({ paneKey: 'quiet' }), live({ paneKey: 'fresh', lastAt: now }), live({ paneKey: 'old', closedAt: T0 })], now)
   assert.deepEqual(keep.map((l) => l.paneKey), ['fresh'])
   assert.deepEqual(stale.map((l) => l.paneKey), ['quiet'])
+})
+
+test('another pane in the same workspace overlaps a span while open or once it ended after the span began', () => {
+  const me = live({ paneKey: 'me', closedAt: T0 + 10 * MIN })
+  assert.equal(overlapsOthers([me, live({ paneKey: 'open', workingSince: T0 - MIN })], me, T0), true)
+  assert.equal(overlapsOthers([me, live({ paneKey: 'before', closedAt: T0 - MIN })], me, T0), false)
+  assert.equal(overlapsOthers([me, live({ paneKey: 'during', closedAt: T0 + MIN })], me, T0), true)
+  assert.equal(overlapsOthers([me, live({ paneKey: 'at', closedAt: T0 })], me, T0), true)
+  assert.equal(overlapsOthers([me, live({ paneKey: 'elsewhere', workspaceId: 'ws-api' })], me, T0), false)
+  assert.equal(overlapsOthers([live({ paneKey: 'me' })], me, T0), false)
 })
 
 test('edits name files relative to the workspace; other tools name none', () => {

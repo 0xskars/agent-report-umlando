@@ -6,6 +6,7 @@ import {
   closeStale,
   editedFile,
   LIVE_KEY,
+  overlapsOthers,
   parseLives,
   placeOfPath,
   reportTarget,
@@ -241,14 +242,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     return labelRepo(real)
   }
 
-  /** In a folder workspace, the one repository a span committed to or edited files in; null when none or several. */
+  /** In a folder workspace, the one repository a span committed to or edited files in; null when none or several. With `ownOnly`, its edits alone count and no commits come along. */
   const folderRepo = async (
     folder: string,
-    entry: Entry
+    entry: Entry,
+    ownOnly: boolean
   ): Promise<{ project: string; repo: string | null; branch: string | null; commits: Commit[]; files: string[] } | null> => {
     const repoPaths = await reposIn(folder)
     const touched = new Set(entry.files.map((f) => f.split('/')[0]))
-    const found = await Promise.all(repoPaths.map(async (path) => ({ path, work: await commitsSince(path, entry.startedAt) })))
+    const found = await Promise.all(repoPaths.map(async (path) => ({ path, work: ownOnly ? { commits: [], files: [] } : await commitsSince(path, entry.startedAt) })))
     const hits = found.filter((f) => f.work.commits.length > 0 || touched.has(baseName(f.path)))
     const hit = hits[0]
     if (!hit || hits.length > 1) return null
@@ -294,7 +296,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (step.ended) {
         const where = await placeOf(next.workspaceId).catch(() => null)
         if (where?.kind === 'folder' && next.project === where.project) {
-          const hit = await folderRepo(where.path, next)
+          // Another agent at work in this folder may have made its commits: trust only this pane's edits.
+          const hit = await folderRepo(where.path, next, overlapsOthers(lives, step.live, next.startedAt))
           if (hit) next = withWork({ ...next, project: hit.project, repo: hit.repo, branch: hit.branch }, hit)
         }
         if (next.sessionId && !next.sessionTitle) next = { ...next, sessionTitle: await sessionTitle(next) }
