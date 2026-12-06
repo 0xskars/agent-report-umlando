@@ -7,10 +7,9 @@ type Seed = { theme?: 'light' | 'dark'; ui?: Record<string, unknown> }
 const seed: Seed = location.hash.length > 1 ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : {}
 document.documentElement.classList.add(seed.theme === 'dark' ? 'dark' : 'light')
 
-// The clock stands at 17:20 today, so the day looks the same whenever the images are made.
+// The clock stands at 17:20 on a fixed Thursday, so the images look the same whenever they are made and the week has busy days before it.
 const RealDate = Date
-const frozen = new RealDate()
-frozen.setHours(17, 20, 0, 0)
+const frozen = new RealDate(2026, 11, 10, 17, 20, 0, 0)
 const now = frozen.getTime()
 class DemoDate extends RealDate {
   constructor(...args: unknown[]) {
@@ -150,23 +149,46 @@ const todays: Entry[] = [
     agent: 'claude',
     sessionTitle: 'Dark mode',
     files: ['app/globals.css', 'components/theme-toggle.tsx']
+  }),
+  // Last, so the ids above stay put: shoot.mjs points at e4, e5 and e7.
+  entry(today, [15, 10], [15, 40], {
+    title: 'Fix the avatar upload on Safari',
+    body: 'Safari sent HEIC photos the resizer could not read; uploads now convert to JPEG first.',
+    kind: 'fix',
+    project: 'acme/web',
+    branch: 'fix/avatar-safari',
+    agent: 'omp',
+    sessionTitle: 'Safari upload',
+    files: ['lib/upload.ts', 'lib/upload.test.ts'],
+    commits: [{ sha: '2c7d8e4', subject: 'Convert HEIC uploads to JPEG' }]
+  }),
+  entry(today, [15, 35], [16, 10], {
+    title: 'Lazy-load the dashboard charts',
+    body: 'The charts load as they scroll into view, so the dashboard paints first.',
+    kind: 'feature',
+    project: 'acme/web',
+    branch: 'perf/charts',
+    agent: 'codex',
+    sessionTitle: 'Lazy charts',
+    files: ['components/chart.tsx', 'app/dashboard/page.tsx'],
+    commits: [{ sha: '6a1f3b9', subject: 'Load the charts on view' }]
   })
 ]
 
-// Earlier days of the week, lighter: enough for the week strip and the Days view.
+// Earlier days, lighter: Monday to Wednesday of this week fill the week strip and the Days view; a few days before them, the week before.
 const earlier: [number, string, string, Entry['kind'], string, [number, number], [number, number]][] = [
   [-1, 'Set up preview deploys', 'acme/web', 'chore', 'claude', [10, 0], [11, 30]],
   [-1, 'Migrate to Postgres 17', 'acme/api', 'chore', 'codex', [13, 0], [15, 40]],
   [-1, 'Document the webhook events', 'acme/docs', 'docs', 'opencode', [16, 0], [17, 0]],
   [-2, 'Cursor pagination for list endpoints', 'acme/api', 'feature', 'omp', [9, 30], [12, 0]],
   [-2, 'Tidy the settings page', 'acme/web', 'refactor', 'claude', [14, 0], [15, 10]],
-  [-3, 'Investigate slow cold starts', 'acme/api', 'research', 'codex', [10, 15], [11, 45]],
-  [-3, 'Fix broken links in the guides', 'acme/docs', 'fix', 'claude', [15, 0], [15, 40]],
-  [-4, 'Add ETags to reads', 'acme/api', 'feature', 'omp', [11, 0], [13, 20]],
-  [-5, 'Audit log for admin actions', 'acme/api', 'feature', 'claude', [10, 30], [12, 45]],
-  [-5, 'Refresh the pricing page', 'acme/web', 'chore', 'opencode', [14, 0], [15, 0]],
-  [-6, 'Upgrade to Node 24', 'acme/web', 'chore', 'codex', [9, 15], [10, 30]],
-  [-6, 'Write the API changelog', 'acme/docs', 'docs', 'omp', [15, 30], [16, 20]]
+  [-2, 'Fix broken links in the guides', 'acme/docs', 'fix', 'codex', [15, 30], [16, 10]],
+  [-3, 'Upgrade to Node 24', 'acme/web', 'chore', 'codex', [9, 15], [10, 30]],
+  [-3, 'Add ETags to reads', 'acme/api', 'feature', 'omp', [11, 0], [13, 20]],
+  [-3, 'Write the API changelog', 'acme/docs', 'docs', 'opencode', [15, 30], [16, 20]],
+  [-6, 'Audit log for admin actions', 'acme/api', 'feature', 'claude', [10, 30], [12, 45]],
+  [-6, 'Refresh the pricing page', 'acme/web', 'chore', 'opencode', [14, 0], [15, 0]],
+  [-7, 'Investigate slow cold starts', 'acme/api', 'research', 'codex', [10, 15], [11, 45]]
 ]
 const byDay = new Map<string, Entry[]>([[today, todays]])
 for (const [offset, title, project, kind, agent, from, to] of earlier) {

@@ -41,23 +41,26 @@
       <h1 class="headline">Filter by project and hour.</h1>
       <p class="value">Pick <b>one project</b> and <b>a stretch of the day</b>. The rest of the day steps back, so the work you care about stands out.</p>
     </div>
-    <div class="shot" id="clock" data-shot="focus" data-crop="244 540 724 380" style="left: 96px; top: 410px; width: 1144px; height: 600px"></div>
-    <div class="shot near" id="pills" data-shot="focus" data-crop="@filters 10 12" style="left: 150px; top: 318px; width: 700px"></div>
-    <div class="callout" data-level data-to="pills:filters" data-at="1 0.5 12 0" data-tone="blue" style="left: 920px">One project, a few hours</div>
-    <div class="callout" data-level data-to="clock:range" data-at="1 0.12" data-tone="orange" style="left: 1290px">The hours you picked</div>
-    <div class="callout" data-level data-to="clock:search" data-at="1 0.4" data-tone="purple" style="left: 1290px">Other projects<small>Still there, quieter</small></div>
+    <!-- The Day view filtered: the rundown down to acme/web's afternoon beside the minimap, its hours shaded; the minimap's callouts sit left, clear of the rundown. -->
+    <div class="shot" id="day" data-shot="focus" data-crop="244 300 726 450" style="left: 330px; top: 384px; width: 1000px"></div>
+    <div class="shot near" id="pills" data-shot="focus" data-crop="@filters 10 12" style="left: 400px; top: 296px; width: 620px"></div>
+    <div class="callout" data-level data-to="pills:filters" data-at="1 0.5 12 0" data-tone="blue" style="left: 1090px">One project, a few hours</div>
+    <div class="callout" data-level data-to="day:range" data-at="0 0.03" data-tone="orange" style="left: 96px">The hours you picked</div>
+    <div class="callout" data-level data-to="day:search" data-at="0 0.5" data-tone="purple" style="left: 96px">Other projects<small>Still there, quieter</small></div>
   </section>
 
   <section data-slide="week">
     <div class="copy">
       <div class="eyebrow">Large view</div>
       <h1 class="headline">The whole week at a glance.</h1>
-      <p class="value"><b>Seven days</b> side by side, a <b>digest</b> of what moved, and <b>counts</b> by project, agent and kind.</p>
+      <p class="value">Pick <b>1, 2, 3 or 7 days</b> side by side; quiet days fold away. A <b>digest</b> of what moved, and <b>counts</b> by project, agent and kind.</p>
     </div>
     <div class="shot" id="week" data-shot="week" data-crop="244 96 724 430" style="left: 96px; top: 330px; width: 1144px"></div>
+    <div class="shot near" id="span" data-shot="week" data-crop="@span 8" style="left: 960px; top: 290px; width: 250px"></div>
     <div class="shot near" id="counts" data-shot="week" data-crop="@counts 12" style="left: 60px; top: 754px; width: 340px"></div>
-    <div class="callout" data-level data-to="week:card" data-at="1 0.5" data-tone="blue" style="left: 1290px">Week digest<small>Entries, projects, hours</small></div>
-    <div class="callout" data-level data-to="week:today" data-at="1 0.1" data-tone="orange" style="left: 1290px">Today<small>As it happens</small></div>
+    <div class="callout" data-level data-to="span:span" data-at="1 0.5 8 0" data-tone="blue" style="left: 1290px">1, 2, 3 or 7 days</div>
+    <div class="callout" data-level data-to="week:card" data-at="1 0.5" data-tone="orange" style="left: 1290px">Week digest<small>Entries, projects, hours</small></div>
+    <div class="callout" data-level data-to="week:slim" data-at="1 0.1" data-tone="purple" style="left: 1290px">Quiet days fold away<small>Busy ones get the room</small></div>
   </section>
 
   <script src="demo/captures/marks.js"></script>

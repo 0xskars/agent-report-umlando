@@ -71,6 +71,9 @@ const JOURNAL_MARKS = {
   row: '#j-center .rundown .entry',
   week: '#j-center .days',
   today: '#j-center .days-col.is-today',
+  /** The 1 · 2 · 3 · 7 control, and the week's last empty day, folded slim. */
+  span: '#j-head .segmented',
+  slim: '#j-center .days-col.is-slim:last-child',
   side: '.j-side',
   counts: '#j-counts .counts',
   detail: '.j-detail'
