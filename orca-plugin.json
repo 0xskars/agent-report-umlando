@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "umlando",
   "name": "Agent Report Umlando",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Agent report and work log for your coding agents: what each session changed, in which project, branch and hour, with a calendar, timeline, filters and summaries.",
   "icon": "images/icon.png",
   "author": {
