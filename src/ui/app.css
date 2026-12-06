@@ -1855,12 +1855,12 @@ html.dark .menu-list {
   border-right: 1px solid var(--border);
 }
 
-/* A column whose last region fills what is left, so the week's columns reach the bottom. */
+/* A column whose last region fills what is left, so the Days columns reach the bottom. */
 .j-main {
   display: flex;
   flex-direction: column;
   padding: 14px 22px 20px;
-  container-type: inline-size;
+  container: center / inline-size;
 }
 
 .j-main > * {
@@ -1910,6 +1910,10 @@ html.dark .menu-list {
   flex: none;
   align-items: center;
   gap: 2px;
+}
+
+.j-nav .segmented {
+  margin-right: 8px;
 }
 
 .counts {
@@ -1974,7 +1978,7 @@ button.count:hover {
   background: var(--c);
 }
 
-/* Day | Week | Project: the raised thumb slides to the chosen one. */
+/* Day | Days | Project, and the span 1 · 2 · 3 · 7: the raised thumb slides to the chosen one. */
 .segmented {
   position: relative;
   display: inline-grid;
@@ -1998,12 +2002,20 @@ button.count:hover {
   transition: transform 200ms var(--ease);
 }
 
-.segmented[data-value='week']::before {
+.segmented.is-4::before {
+  width: calc((100% - 4px) / 4);
+}
+
+.segmented[data-index='1']::before {
   transform: translateX(100%);
 }
 
-.segmented[data-value='project']::before {
+.segmented[data-index='2']::before {
   transform: translateX(200%);
+}
+
+.segmented[data-index='3']::before {
+  transform: translateX(300%);
 }
 
 html.dark .segmented {
@@ -2028,6 +2040,14 @@ html.dark .segmented::before {
 
 .segment[aria-checked='true'] {
   color: var(--text);
+}
+
+/* The span: smaller and quieter than the view switch. */
+.segmented.is-quiet .segment {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Day: the day clock as a slim minimap beside the rundown. */
@@ -2216,16 +2236,17 @@ button.clock-h:hover {
   content: '';
 }
 
-/* Week: seven columns of compact rows. */
+/* Days: a column a day, sharing the width; in a week, empty days fold slim so busy ones get the room. */
 
-.week {
-  display: grid;
+.days {
+  display: flex;
   flex: 1 0 auto;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
-.week-col {
+.days-col {
+  container: days-col / inline-size;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 140px;
   padding: 6px 4px 8px;
@@ -2234,11 +2255,16 @@ button.clock-h:hover {
   background: var(--surface);
 }
 
-.week-col.is-today {
+.days-col.is-today {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-.week-head {
+.days-col.is-slim {
+  flex: 0 0 44px;
+  padding-inline: 2px;
+}
+
+.days-head {
   display: flex;
   align-items: baseline;
   gap: 5px;
@@ -2248,11 +2274,19 @@ button.clock-h:hover {
   text-align: left;
 }
 
-.week-head:hover .week-date {
+/* Slim: weekday over date, then the dash. */
+.days-col.is-slim .days-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 0 6px;
+}
+
+.days-head:hover .days-date {
   color: var(--accent);
 }
 
-.week-wd {
+.days-wd {
   color: var(--text-3);
   font-size: 11px;
   font-weight: 500;
@@ -2260,19 +2294,32 @@ button.clock-h:hover {
   text-transform: uppercase;
 }
 
-.week-date {
+.days-date {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.week-head .n {
+/* The day the span is built around, filled as in the calendar. */
+.days-col.is-selected .days-date {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.days-head .n {
   margin-left: auto;
   font-size: 11.5px;
 }
 
-.week-empty {
+.days-empty {
   margin: 4px 6px;
   color: var(--text-3);
+}
+
+.days-col.is-slim .days-empty {
+  margin: 2px 0;
+  text-align: center;
 }
 
 .minis {
@@ -2284,7 +2331,7 @@ button.clock-h:hover {
   list-style: none;
 }
 
-/* Dot and time on top, so the title gets the column's whole width. */
+/* Narrow: dot and time on top, so the title gets the column's whole width. */
 .mini {
   display: flex;
   flex-direction: column;
@@ -2315,6 +2362,7 @@ button.clock-h:hover {
 
 .mini-dot {
   flex: none;
+  order: -1;
   width: 6px;
   height: 6px;
   border-radius: 999px;
@@ -2328,6 +2376,12 @@ button.clock-h:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.mini-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 /* The whole title, up to three lines. */
 .mini-title {
   display: -webkit-box;
@@ -2338,19 +2392,65 @@ button.clock-h:hover {
   -webkit-line-clamp: 3;
 }
 
-/* A narrow week shows days one under another. */
-@container (max-width: 620px) {
-  .week {
+.mini-meta {
+  display: none;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wide: time, dot and title on a line, the title on up to two, then the meta line. */
+@container days-col (min-width: 200px) {
+  .mini {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 6px 8px;
+  }
+
+  .mini-head {
+    gap: 8px;
+    height: 16px;
+  }
+
+  .mini-dot {
+    order: 0;
+  }
+
+  .mini-title {
+    -webkit-line-clamp: 2;
+  }
+
+  .mini-meta {
+    display: block;
+    margin-top: 2px;
+  }
+}
+
+/* A narrow centre shows days one under another. */
+@container center (max-width: 620px) {
+  .days {
     flex: none;
-    grid-template-columns: minmax(0, 1fr);
+    flex-direction: column;
   }
 
-  .week-col {
+  .days-col,
+  .days-col.is-slim {
+    flex: none;
     min-height: 0;
-    padding-bottom: 4px;
+    padding: 6px 4px 4px;
   }
 
-  .week-empty {
+  .days-col.is-slim .days-head {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    padding: 2px 6px 6px;
+  }
+
+  .days-empty {
     display: none;
   }
 }

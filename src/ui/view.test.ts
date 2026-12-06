@@ -1,13 +1,16 @@
 import { assert, test } from 'orca/testing'
 import { colorSlot, newEntry, NO_FILTER, type Entry } from '../model'
 import { digest } from '../summary'
+import { spanDays, spanTitle } from './calendar'
 import {
   cardHtml,
+  centerHeadHtml,
   chipsHtml,
   clockLayout,
   connectHtml,
   countsHtml,
   dayClockHtml,
+  daysHtml,
   dayViewHtml,
   detailsBodyHtml,
   entryMenuItems,
@@ -15,14 +18,16 @@ import {
   filterBarHtml,
   MIN_BLOCK_MINUTES,
   moreItems,
+  parseUi,
   presetRange,
   projectItems,
+  spanHtml,
   timeItems,
   timeLabel,
   liveHtml,
   metaParts,
   timelineHtml,
-  weekHtml,
+  viewsHtml,
   whenText
 } from './view'
 
@@ -245,16 +250,75 @@ test('day clock: short entries draw tall enough to click, and lanes follow what 
 
 const pct = (n: number): number => Math.round(n * 100) / 100
 
-test('week columns run Monday to Sunday, each day oldest first', () => {
-  const days = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']
-  const html = weekHtml(
-    days.map((day) => ({ day, entries: day === '2026-12-05' ? [entry('late', at(15)), entry('early', at(9))] : [] })),
+test('Days, a week: empty days fold to slim columns; today and the chosen day stay marked; each day oldest first', () => {
+  const html = daysHtml(
+    spanDays('2026-12-05', 7).map((day) => ({ day, entries: day === '2026-12-05' ? [entry('late', at(15)), entry('early', at(9))] : [] })),
+    '2026-12-04',
+    '2026-12-05',
+    'late'
+  )
+  assert.match(html, /^<div class="days is-span-7">/)
+  assert.deepEqual(
+    [...html.matchAll(/<section class="([^"]+)"/g)].map((m) => m[1]),
+    ['days-col is-slim', 'days-col is-slim', 'days-col is-slim', 'days-col is-slim', 'days-col is-slim is-today', 'days-col is-selected', 'days-col is-slim']
+  )
+  assert.equal([...html.matchAll(/<p class="days-empty">—<\/p>/g)].length, 6, 'a slim day says only —')
+  assert.match(html, /data-action="show-day" data-day="2026-12-05" title="Open Sat 5 Dec"><span class="days-wd">Sat<\/span><span class="days-date">5<\/span><span class="n">2<\/span><\/button>/)
+  assert.deepEqual([...html.matchAll(/data-action="open-entry" data-id="(\w+)"/g)].map((m) => m[1]), ['early', 'late'])
+  assert.match(html, /class="mini is-selected"[^>]*data-id="late"/)
+})
+
+test('Days, 1 to 3: no column folds; a row is time, dot and title, then project · agent · status', () => {
+  const running = entry('run', at(10), { endedAt: null, project: 'acme/api', agent: 'codex' })
+  const html = daysHtml(
+    spanDays('2026-12-05', 3).map((day) => ({ day, entries: day === '2026-12-05' ? [fix, running] : [] })),
+    '2026-12-05',
     '2026-12-05',
     null
   )
-  assert.equal([...html.matchAll(/class="week-col/g)].length, 7)
-  assert.match(html, /class="week-col is-today"/)
-  assert.deepEqual([...html.matchAll(/data-action="open-entry" data-id="(\w+)"/g)].map((m) => m[1]), ['early', 'late'])
+  assert.match(html, /^<div class="days is-span-3">/)
+  assert.ok(!html.includes('is-slim'))
+  assert.equal([...html.matchAll(/<p class="days-empty">No entries<\/p>/g)].length, 2)
+  assert.match(html, /<section class="days-col is-today is-selected">/)
+  assert.match(
+    html,
+    new RegExp(
+      `<span class="mini-head"><span class="mini-time">16:40</span><span class="mini-dot" data-slot="${colorSlot('acme/web')}" aria-hidden="true"></span></span><span class="mini-body"><span class="mini-title">Fix login &#60;redirect&#62; loop</span><span class="mini-meta">acme/web · claude · done</span></span>`
+    )
+  )
+  assert.match(html, /class="mini is-running"[^]*<span class="mini-meta">acme\/api · codex · working…<\/span>/)
+  assert.ok(!daysHtml([{ day: '2026-12-05', entries: [] }], '2026-12-05', '2026-12-05', null).includes('is-selected'), 'one day: nothing to mark')
+})
+
+test('Days header: the 1 · 2 · 3 · 7 control, arrows named by the span, and its title', () => {
+  const week = spanHtml(7)
+  assert.match(week, /^<div class="segmented is-4 is-quiet" role="radiogroup" aria-label="Days shown" data-index="3">/)
+  assert.deepEqual([...week.matchAll(/data-action="span" data-value="(\d)"/g)].map((m) => m[1]), ['1', '2', '3', '7'])
+  assert.match(week, /aria-checked="true" data-action="span" data-value="7" title="The week"/)
+  assert.match(spanHtml(1), /data-index="0"[^]*aria-checked="true" data-action="span" data-value="1" title="1 day"/)
+  assert.match(viewsHtml('days'), /^<div class="segmented is-3" role="radiogroup" aria-label="View" data-index="1">[^]*>Day<[^]*aria-checked="true" data-action="view" data-value="days">Days</)
+  const head = centerHeadHtml('Sat 5 – Mon 7 Dec', '3 days', spanHtml(3))
+  assert.match(head, /<span class="j-nav"><div class="segmented is-4 is-quiet"[^]*<\/div><button class="icon-btn" type="button" data-action="prev-day" aria-label="Previous 3 days" title="Previous 3 days \(←\)">/)
+
+  const today = '2026-12-07'
+  assert.equal(spanTitle(spanDays(today, 1), today), 'Mon 7 Dec')
+  assert.equal(spanTitle(spanDays(today, 3), today), 'Sat 5 – Mon 7 Dec')
+  assert.equal(spanTitle(spanDays('2026-12-01', 2), today), 'Mon 30 Nov – Tue 1 Dec')
+  assert.equal(spanTitle(spanDays('2026-12-03', 7), today), '30 Nov – 6 Dec')
+  assert.equal(spanTitle(spanDays('2026-12-09', 7), today), '7 – 13 Dec')
+  assert.equal(spanTitle(spanDays('2027-01-01', 2), today), 'Thu 31 Dec – Fri 1 Jan 2027', 'the year shows where it is not this one')
+  assert.equal(spanTitle(spanDays('2026-01-01', 7), today), '29 Dec 2025 – 4 Jan')
+  assert.equal(spanTitle(spanDays('2025-12-03', 7), today), '1 – 7 Dec 2025')
+})
+
+test('stored view state: the former Week opens as Days; a missing or odd span shows 3 days', () => {
+  assert.deepEqual(parseUi(null), { filter: NO_FILTER, journal: { view: 'day', span: 3, filter: NO_FILTER } })
+  const old = parseUi({ filter: NO_FILTER, journal: { view: 'week', filter: { ...NO_FILTER, project: 'acme/web' } } })
+  assert.deepEqual(old.journal, { view: 'days', span: 3, filter: { ...NO_FILTER, project: 'acme/web' } })
+  assert.equal(parseUi({ journal: { view: 'days', span: 7 } }).journal.span, 7)
+  for (const span of [0, 4, '2', null, 2.5]) assert.equal(parseUi({ journal: { view: 'days', span } }).journal.span, 3, String(span))
+  assert.equal(parseUi({ journal: { view: 'month' } }).journal.view, 'day')
+  assert.equal(parseUi('broken').journal.view, 'day')
 })
 
 test('summary card: the digest line, then the summary or a gist; asking replaces Summarize', () => {

@@ -98,7 +98,7 @@ To fix a label, choose **Move to project** from the entry's ⋯ menu.
 The expand button in the panel's header (or **Umlando: Open the worklog**) opens Umlando in a tab of the focused workspace. A month calendar sits beside counts by project, agent and kind, and there are three views:
 
 - **Day**: the day's rundown, as in the panel but wider, with a line or two of each entry's notes; click an entry for its details. Beside it, a slim day clock spans the hours the day's work covers: overlapping entries sit side by side, coloured by project, and short ones stay easy to click. Click a block to jump to its entry, or an hour to filter to it (Shift-click extends).
-- **Week**: Monday to Sunday, day by day.
+- **Days**: days side by side, each a column of its entries; click one for its details. **1 · 2 · 3 · 7** beside the arrows picks how many: 1, 2 or 3 days end on the chosen day, and 7 shows its week, Monday to Sunday, where days with nothing logged fold to a slim column. ← and → move by as many days, or a week. The counts and the card cover the days shown; **Summarize** writes up the day with 1, the week with 7.
 - **Project**: one project's last 14 days.
 
 Orca opens tabs only for files in a workspace, so the tab is an empty file, `.umlando/Worklog`, created there once and reused. A `.umlando/.gitignore` beside it keeps both out of git; an existing one is left alone.

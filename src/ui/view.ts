@@ -1,7 +1,7 @@
 // Pure HTML builders for the sidebar and the worklog tab; app.ts paints them and wires the events.
-import { colorSlot, KINDS, matches, NO_FILTER, STATUSES, type Entry, type Filter, type TimeRange } from '../model'
+import { colorSlot, KINDS, matches, NO_FILTER, parseFilter, record, STATUSES, type Entry, type Filter, type TimeRange } from '../model'
 import { digestLine, duration, NO_PROJECT, type Digest, type ProjectDigest, type Summary } from '../summary'
-import { clockTime, dayLabel, hourRange, minuteOfDay, monthGrid, monthTitle, timeOf, type StripDay } from './calendar'
+import { clockTime, dayLabel, hourRange, isSpan, minuteOfDay, monthGrid, monthTitle, SPANS, timeOf, type Span, type StripDay } from './calendar'
 import { esc } from './html'
 import { plainText, renderMarkdown, shortUrl } from './markdown'
 
@@ -137,9 +137,11 @@ export const timelineHtml = (entries: readonly Entry[], selectedId: string | nul
     .map((e) => entryRowHtml(e, e.id === selectedId, wide))
     .join('')}</ol>`
 
-/** A compact row for the week's columns: dot and time, then the title on up to three lines. */
-const miniHtml = (entry: Entry, selected: boolean): string =>
-  `<li><button class="mini${entry.endedAt === null ? ' is-running' : ''}${selected ? ' is-selected' : ''}" type="button" data-action="open-entry" data-id="${esc(entry.id)}" title="${esc([entry.title, entry.project, ...whoParts(entry)].filter(Boolean).join(' · '))}"><span class="mini-head"><span class="mini-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span><span class="mini-time">${timeOf(entry.startedAt)}</span></span><span class="mini-title">${esc(entry.title)}</span></button></li>`
+/** A Days column's row: time, dot and title, then a quiet meta line (project · agent · status) once the column is wide enough; a narrow column stacks dot and time over the title. */
+function miniHtml(entry: Entry, selected: boolean): string {
+  const meta = [entry.project, entry.agent, entry.endedAt === null ? 'working…' : entry.status].filter(Boolean).join(' · ')
+  return `<li><button class="mini${entry.endedAt === null ? ' is-running' : ''}${selected ? ' is-selected' : ''}" type="button" data-action="open-entry" data-id="${esc(entry.id)}" title="${esc([entry.title, entry.project, ...whoParts(entry)].filter(Boolean).join(' · '))}"><span class="mini-head"><span class="mini-time">${timeOf(entry.startedAt)}</span><span class="mini-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span></span><span class="mini-body"><span class="mini-title">${esc(entry.title)}</span>${meta ? `<span class="mini-meta">${esc(meta)}</span>` : ''}</span></button></li>`
+}
 
 // Days
 
@@ -495,24 +497,55 @@ export function countsHtml(facets: Facets, filter: Filter): string {
 
 // Journal
 
-export type View = 'day' | 'week' | 'project'
+export const VIEWS = ['day', 'days', 'project'] as const
+export type View = (typeof VIEWS)[number]
 
-export function viewsHtml(view: View): string {
-  const segments = (['day', 'week', 'project'] as const)
-    .map((v) => `<button class="segment" type="button" role="radio" aria-checked="${v === view}" data-action="view" data-value="${v}">${cap(v)}</button>`)
-    .join('')
-  return `<div class="segmented is-3" role="radiogroup" aria-label="View" data-value="${view}">${segments}</div>`
+/** View preferences; the tab keeps its own filter, view and span of days. Its project view shows the filter's project. */
+export type Ui = { filter: Filter; journal: { view: View; span: Span; filter: Filter } }
+
+/** Stored view state, read safely: the former Week view opens as Days, and a missing span shows 3 days. */
+export function parseUi(value: unknown): Ui {
+  const r = record(value)
+  const j = record(r.journal)
+  const view: View = j.view === 'days' || j.view === 'week' ? 'days' : j.view === 'project' ? 'project' : 'day'
+  return { filter: parseFilter(r.filter), journal: { view, span: isSpan(j.span) ? j.span : 3, filter: parseFilter(j.filter) } }
 }
+
+type Segment = { value: string; label: string; title?: string }
+
+/** Options side by side; the raised thumb slides to the checked one (`data-index`). */
+function segmentedHtml(action: string, ariaLabel: string, segments: readonly Segment[], value: string, className = ''): string {
+  const buttons = segments
+    .map((s) => {
+      const title = s.title ? ` title="${esc(s.title)}" aria-label="${esc(s.title)}"` : ''
+      return `<button class="segment" type="button" role="radio" aria-checked="${s.value === value}" data-action="${action}" data-value="${esc(s.value)}"${title}>${esc(s.label)}</button>`
+    })
+    .join('')
+  const index = Math.max(0, segments.findIndex((s) => s.value === value))
+  return `<div class="segmented is-${segments.length}${className ? ` ${className}` : ''}" role="radiogroup" aria-label="${esc(ariaLabel)}" data-index="${index}">${buttons}</div>`
+}
+
+export const viewsHtml = (view: View): string => segmentedHtml('view', 'View', VIEWS.map((v) => ({ value: v, label: cap(v) })), view)
+
+/** How many days Days shows: 1 · 2 · 3 · 7, small and quiet beside the arrows. */
+export const spanHtml = (span: Span): string =>
+  segmentedHtml(
+    'span',
+    'Days shown',
+    SPANS.map((n) => ({ value: String(n), label: String(n), title: n === 7 ? 'The week' : plural(n, 'day') })),
+    String(span),
+    'is-quiet'
+  )
 
 /** The tab's Summarize button for the shown scope, or who is writing it. */
-export function askHtml(scope: View, asking: string | null, disabled: boolean): string {
+export function askHtml(scope: string, asking: string | null, disabled: boolean): string {
   if (asking) return `<span class="asking">Asking ${esc(asking)}…</span>`
-  return `<button class="btn is-accent" type="button" data-action="summarize" data-scope="${scope}"${disabled ? ' disabled' : ''}>Summarize</button>`
+  return `<button class="btn is-accent" type="button" data-action="summarize" data-scope="${esc(scope)}"${disabled ? ' disabled' : ''}>Summarize</button>`
 }
 
-/** The center's title with arrows; `title` is trusted HTML. */
-export const centerHeadHtml = (title: string, step: string): string =>
-  `<div class="j-title"><h2>${title}</h2><span class="j-nav"><button class="icon-btn" type="button" data-action="prev-day" aria-label="Previous ${step}" title="Previous ${step} (←)">${PREV_ICON}</button><button class="text-btn" type="button" data-action="today" title="Today (T)">Today</button><button class="icon-btn" type="button" data-action="next-day" aria-label="Next ${step}" title="Next ${step} (→)">${NEXT_ICON}</button></span></div>`
+/** The center's title with arrows; `title` and `controls` (before the arrows) are trusted HTML. */
+export const centerHeadHtml = (title: string, step: string, controls = ''): string =>
+  `<div class="j-title"><h2>${title}</h2><span class="j-nav">${controls}<button class="icon-btn" type="button" data-action="prev-day" aria-label="Previous ${step}" title="Previous ${step} (←)">${PREV_ICON}</button><button class="text-btn" type="button" data-action="today" title="Today (T)">Today</button><button class="icon-btn" type="button" data-action="next-day" aria-label="Next ${step}" title="Next ${step} (→)">${NEXT_ICON}</button></span></div>`
 
 /** `faded`: outside the filter, shown but quiet; `lane` of `lanes`: its place among the blocks it overlaps; `time`: "09:30–11:00", or "15:00–now". */
 export type ClockBlock = { id: string; label: string; title: string; time: string; slot: number; lane: number; lanes: number; top: number; height: number; running: boolean; faded: boolean }
@@ -608,15 +641,18 @@ export function dayViewHtml(layout: ClockLayout | null, shown: readonly Entry[],
   return `<div class="day${layout ? '' : ' is-bare'}">${clock}<div class="rundown">${rundown}</div></div>`
 }
 
-/** Seven columns, Monday to Sunday; a column's head opens that day. */
-export function weekHtml(columns: readonly { day: string; entries: readonly Entry[] }[], today: string, selectedId: string | null): string {
+/** The Days view: a column a day, oldest first, sharing the width; each day's rows oldest first. In a week, empty days fold to a slim column so busy ones get the room. `selected`: the day the span is built around, marked when several show. A column's head opens that day. */
+export function daysHtml(columns: readonly { day: string; entries: readonly Entry[] }[], today: string, selected: string, selectedId: string | null): string {
+  const week = columns.length === 7
   const cols = columns.map(({ day, entries }) => {
     const label = dayLabel(day, today).split(' ')
+    const slim = week && entries.length === 0
     const rows = [...entries].sort((a, b) => a.startedAt - b.startedAt).map((e) => miniHtml(e, e.id === selectedId))
-    const list = rows.length ? `<ol class="minis">${rows.join('')}</ol>` : '<p class="week-empty">—</p>'
-    return `<section class="week-col${day === today ? ' is-today' : ''}"><button class="week-head" type="button" data-action="show-day" data-day="${day}" title="Open ${esc(dayLabel(day, today))}"><span class="week-wd">${label[0]}</span><span class="week-date">${label[1]}</span>${entries.length ? `<span class="n">${entries.length}</span>` : ''}</button>${list}</section>`
+    const list = rows.length ? `<ol class="minis">${rows.join('')}</ol>` : `<p class="days-empty">${slim ? '—' : 'No entries'}</p>`
+    const cls = `days-col${slim ? ' is-slim' : ''}${day === today ? ' is-today' : ''}${columns.length > 1 && day === selected ? ' is-selected' : ''}`
+    return `<section class="${cls}"><button class="days-head" type="button" data-action="show-day" data-day="${day}" title="Open ${esc(dayLabel(day, today))}"><span class="days-wd">${label[0]}</span><span class="days-date">${label[1]}</span>${entries.length ? `<span class="n">${entries.length}</span>` : ''}</button>${list}</section>`
   })
-  return `<div class="week">${cols.join('')}</div>`
+  return `<div class="days is-span-${columns.length}">${cols.join('')}</div>`
 }
 
 export function projectListHtml(projects: readonly ProjectDigest[]): string {

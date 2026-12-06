@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { addDays } from '../summary'
-import { addMonths, clockTime, dayLabel, dayName, hourRange, minuteOfDay, monthGrid, monthTitle, timeOf, weekdayOf, weekStrip } from './calendar'
+import { addMonths, clockTime, dayLabel, dayName, hourRange, isSpan, minuteOfDay, monthGrid, monthTitle, spanDays, SPANS, stepSpan, timeOf, weekdayOf, weekStrip } from './calendar'
 
 const at = (day: number, h: number, m = 0): number => new Date(2026, 11, day, h, m).getTime()
 
@@ -40,6 +40,38 @@ test('day stepping is safe across daylight-saving changes and month ends', () =>
   assert.equal(addDays('2026-11-01', -1), '2026-10-31')
   assert.equal(addDays('2026-12-31', 1), '2027-01-01')
   assert.equal(weekdayOf('2026-03-29'), 6)
+})
+
+test('spans: 1 to 3 days end on the selected day, 7 is its week, Monday to Sunday, across month and year ends', () => {
+  assert.deepEqual(spanDays('2026-12-07', 1), ['2026-12-07'])
+  assert.deepEqual(spanDays('2026-12-07', 3), ['2026-12-05', '2026-12-06', '2026-12-07'])
+  assert.deepEqual(spanDays('2026-12-01', 3), ['2026-11-29', '2026-11-30', '2026-12-01'], 'into the month before')
+  assert.deepEqual(spanDays('2026-03-01', 2), ['2026-02-28', '2026-03-01'])
+  assert.deepEqual(spanDays('2027-01-01', 2), ['2026-12-31', '2027-01-01'], 'into the year before')
+  assert.deepEqual(spanDays('2026-12-03', 7), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'])
+  assert.deepEqual(spanDays('2027-01-01', 7), ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'], 'a week across the new year')
+  assert.equal(spanDays('2026-12-06', 7)[6], '2026-12-06', 'a Sunday ends its own week')
+  for (const span of SPANS) assert.equal(spanDays('2026-12-07', span).length, span)
+  assert.ok(isSpan(3) && isSpan(7))
+  assert.ok(!isSpan(4) && !isSpan('3') && !isSpan(null))
+})
+
+test('stepping by a span: windows follow one another without gap or overlap, across daylight-saving changes', () => {
+  for (const start of ['2026-03-05', '2026-03-26', '2026-10-22', '2026-10-29']) {
+    for (const span of SPANS) {
+      let day = start
+      for (let i = 0; i < 6; i++) {
+        const next = stepSpan(day, span, 1)
+        assert.equal(spanDays(next, span)[0], addDays(spanDays(day, span)[span - 1], 1), `${span} from ${day}`)
+        assert.equal(stepSpan(next, span, -1), day)
+        day = next
+      }
+    }
+  }
+  assert.equal(stepSpan('2026-03-28', 3, 1), '2026-03-31')
+  assert.equal(stepSpan('2026-11-02', 3, -1), '2026-10-30')
+  assert.equal(stepSpan('2026-12-31', 2, 1), '2027-01-02')
+  assert.equal(stepSpan('2026-03-25', 7, 1), '2026-04-01', 'a week on keeps the weekday')
 })
 
 test('labels: weekday, date and month; the year only when it differs', () => {

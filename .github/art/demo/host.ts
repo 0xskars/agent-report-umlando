@@ -153,7 +153,7 @@ const todays: Entry[] = [
   })
 ]
 
-// Earlier days of the week, lighter: enough for the week strip and the week view.
+// Earlier days of the week, lighter: enough for the week strip and the Days view.
 const earlier: [number, string, string, Entry['kind'], string, [number, number], [number, number]][] = [
   [-1, 'Set up preview deploys', 'acme/web', 'chore', 'claude', [10, 0], [11, 30]],
   [-1, 'Migrate to Postgres 17', 'acme/api', 'chore', 'codex', [13, 0], [15, 40]],

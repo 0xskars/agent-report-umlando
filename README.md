@@ -25,7 +25,7 @@
 - **Day timeline**: pick a day from the week strip and read it like a changelog, newest first. [Sidebar →](docs/guide.md#sidebar)
 - **Filters**: one project or all, a time of day, an agent, a kind or a session; they stay as you change days. [Filters →](docs/guide.md#filters)
 - **Projects per repository**: entries are labelled with the repository they touched, even in a folder holding many repos. [Projects →](docs/guide.md#projects)
-- **Large view**: the day's rundown beside a slim day clock, Week and Project, in a tab of their own. [Large view →](docs/guide.md#large-view)
+- **Large view**: the day's rundown beside a slim day clock, Days (1, 2 or 3 days side by side, or the week) and Project, in a tab of their own. [Large view →](docs/guide.md#large-view)
 - **Summaries**: plain counts and active time always; **Summarize** asks an agent for a written one. [Summaries →](docs/guide.md#summaries)
 - **Open or resume**: jump to an entry's terminal, or resume its agent session. [Sidebar →](docs/guide.md#sidebar)
 - **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md. [Guide →](docs/guide.md)

@@ -69,8 +69,8 @@ const JOURNAL_MARKS = {
   search: '#j-center .block[data-id="e7"]',
   rundown: '#j-center .rundown',
   row: '#j-center .rundown .entry',
-  week: '#j-center .week',
-  today: '#j-center .week-col.is-today',
+  week: '#j-center .days',
+  today: '#j-center .days-col.is-today',
   side: '.j-side',
   counts: '#j-counts .counts',
   detail: '.j-detail'
@@ -90,7 +90,8 @@ const SCENES = {
   day: { page: 'journal', size: JOURNAL, ui: { journal: { view: 'day', filter: filter({}) } }, marks: JOURNAL_MARKS },
   /** One project and the afternoon's hours: the clock shades them and fades the rest. */
   focus: { page: 'journal', size: JOURNAL, ui: { journal: { view: 'day', filter: filter({ project: 'acme/web', time: { from: 780, to: 1020 } }) } }, marks: JOURNAL_MARKS },
-  week: { page: 'journal', size: JOURNAL, ui: { journal: { view: 'week', filter: filter({}) } }, marks: JOURNAL_MARKS }
+  /** Days, set to the week, so the slide still shows seven days. */
+  week: { page: 'journal', size: JOURNAL, ui: { journal: { view: 'days', span: 7, filter: filter({}) } }, marks: JOURNAL_MARKS }
 }
 
 /** Repo files relative to the repo, others in full. */

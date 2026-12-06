@@ -47,7 +47,8 @@ export const GUIDE_SECTIONS: readonly Section[] = [
       'Pick a day in the week strip, or click the date in the header for a calendar.',
       '**All projects** keeps one project. **Any time** keeps Last hour, This hour, or a part of the day: Morning, Afternoon, Evening or Night. {dots} keeps one agent, kind or session.',
       'In an entry’s details, **Show only this session** keeps that session’s work.',
-      '{expand} opens the large view in a tab: **Day**, **Week** and **Project**. **Day** shows the day’s rundown beside a slim day clock; click a block to jump to its entry.',
+      '{expand} opens the large view in a tab: **Day**, **Days** and **Project**. **Day** shows the day’s rundown beside a slim day clock; click a block to jump to its entry.',
+      '**Days** shows days side by side: pick **1**, **2** or **3** to end on the chosen day, or **7** for its week, Monday to Sunday.',
       'On the day clock, click an hour to keep only that hour; Shift-click another to extend the range.'
     ]
   },
@@ -55,7 +56,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
     id: 'keys',
     title: 'Keys',
     keys: [
-      { keys: ['←', '→'], text: 'Previous or next day; a week in the Week view.' },
+      { keys: ['←', '→'], text: 'Previous or next day; in Days, as many days as shown: 1, 2, 3 or a week.' },
       { keys: ['T'], text: 'Today.' },
       { keys: ['Esc'], text: 'Back: leaves an entry, the Guide or, in the large view, a project.' },
       { keys: ['⌘[', '⌘]'], text: 'Back and forward in the sidebar; Ctrl on Windows and Linux.' },

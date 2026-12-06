@@ -1,8 +1,8 @@
 // Controller for the sidebar and the worklog tab: reads storage, paints view.ts and sends requests to the worker.
 import { LIVE_KEY, parseLives, type Live } from '../capture'
-import { AGENT_SETTING, dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseFilter, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { AGENT_SETTING, dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
 import { addDays, digest, NO_PROJECT, parsePending, parseSummary, PENDING_KEY, PENDING_MS, scopeDays, summaryKey, summaryName, weekDays, weekKey, type Pending, type Scope, type Summary } from '../summary'
-import { addMonths, dayLabel, dayName, minuteOfDay, monthOf, weekStrip } from './calendar'
+import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
 import { AGENT_BRIEF, guideHtml, guideNavHtml } from './guide'
 import { esc } from './html'
 import { morphTo, repaint } from './paint'
@@ -15,6 +15,7 @@ import {
   connectHtml,
   countsHtml,
   dayViewHtml,
+  daysHtml,
   detailsBodyHtml,
   detailsNavHtml,
   emptyHtml,
@@ -24,15 +25,16 @@ import {
   menuListHtml,
   monthHtml,
   moreItems,
+  parseUi,
   presetRange,
   PREV_ICON,
   projectDaysHtml,
   projectItems,
   projectListHtml,
+  spanHtml,
   timeItems,
   timelineHtml,
   viewsHtml,
-  weekHtml,
   weekStripHtml,
   type Copied,
   type EntryMenu,
@@ -42,21 +44,11 @@ import {
   type Mode,
   type ServerInfo,
   type SummaryView,
+  type Ui,
   type View
 } from './view'
 
-/** View preferences; the tab keeps its own filter and view. Its project view shows the filter's project. */
-type Ui = { filter: Filter; journal: { view: View; filter: Filter } }
 const UI_KEY = 'ui'
-
-function parseUi(value: unknown): Ui {
-  const r = record(value)
-  const j = record(r.journal)
-  return {
-    filter: parseFilter(r.filter),
-    journal: { view: j.view === 'week' || j.view === 'project' ? j.view : 'day', filter: parseFilter(j.filter) }
-  }
-}
 
 function parseServer(value: unknown): ServerInfo | null {
   const r = record(value)
@@ -205,10 +197,10 @@ export function startApp(mode: Mode): void {
     return undefined
   }
 
-  /** The days the current view shows. */
-  function rangeDays(): string[] {
+  /** The days the current view shows around `d`. */
+  function rangeFor(d: string): string[] {
     const v = view()
-    return v === 'day' ? [day] : v === 'week' ? weekDays(day) : scopeDays('project', day)
+    return v === 'day' ? [d] : v === 'days' ? spanDays(d, ui.journal.span) : scopeDays('project', d)
   }
 
   /** Project names for menus: those the worker keeps (ended work) and those of loaded entries (running ones too), latest first. */
@@ -218,16 +210,22 @@ export function startApp(mode: Mode): void {
     return [...seen].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name)
   }
 
-  /** What Summarize asks for here: null in the project list. */
+  /** What Summarize asks for here: in Days, the day for one, the week for seven, and nothing for 2 or 3; null in the project list too. */
   function scopeNow(): { scope: Scope; name: string; project: string | null } | null {
     const v = view()
-    if (v !== 'project') return { scope: v, name: summaryName(v, day), project: null }
+    if (v === 'day') return { scope: 'day', name: summaryName('day', day), project: null }
+    if (v === 'days') {
+      const span = ui.journal.span
+      if (span !== 1 && span !== 7) return null
+      const scope: Scope = span === 1 ? 'day' : 'week'
+      return { scope, name: summaryName(scope, day), project: null }
+    }
     const project = ui.journal.filter.project
     return project === null ? null : { scope: 'project', name: summaryName('project', day, project), project }
   }
 
   function wantedDays(): Set<string> {
-    const want = new Set(rangeDays())
+    const want = new Set(rangeFor(day))
     for (const l of working()) want.add(l.day)
     return want
   }
@@ -356,7 +354,7 @@ export function startApp(mode: Mode): void {
     const f = filterNow()
     if (name === 'f-project') return projectItems(projectNames(), f)
     if (name === 'f-time') return timeItems(f, day === today, minuteOfDay(now, today))
-    if (name === 'f-more') return moreItems(rangeDays().flatMap(entriesFor), f, sessionLabel())
+    if (name === 'f-more') return moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
     const entry = findEntry(currentId())
     if (name === 'entry' && entry) return entryMenuItems(entry, entryMenu, projectNames())
     return { items: [], current: [] }
@@ -432,7 +430,7 @@ export function startApp(mode: Mode): void {
   function renderJournal(j: NonNullable<typeof journal>): void {
     const v = ui.journal.view
     const f = ui.journal.filter
-    const range = rangeDays()
+    const range = rangeFor(day)
     const all = range.flatMap(entriesFor)
     const shown = all.filter((e) => matches(e, f, now))
     const scope = scopeNow()
@@ -440,7 +438,8 @@ export function startApp(mode: Mode): void {
     const ever = Object.keys(days).length > 0 || all.length > 0
     paint(j.views, viewsHtml(v))
     paint(j.filters, ever ? filtersHtml() : '', true)
-    paint(j.ask, askHtml(v, sv?.asking ?? null, !scope || (v === 'project' ? shown : all).length === 0))
+    // Days of 2 or 3 have no stored summary to ask for.
+    paint(j.ask, v === 'days' && !scope ? '' : askHtml(scope?.scope ?? v, sv?.asking ?? null, !scope || (v === 'project' ? shown : all).length === 0))
     paint(j.live, liveHtml(workingView()))
     paint(j.month, monthHtml(month ?? monthOf(day), day, today, days))
     const facets: Facets = {
@@ -459,12 +458,18 @@ export function startApp(mode: Mode): void {
       card = cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), null, narrowed(f) ? 'Summary of the whole day' : null)
       const empty = all.length ? 'No entries match the filter.' : 'Nothing logged this day.'
       center = dayViewHtml(all.length ? clockLayout(all, day, now, f) : null, shown, pick(shown)?.id ?? null, empty)
-    } else if (v === 'week') {
-      const week = weekDays(day)
-      const span = `${dayLabel(week[0], today).replace(/^\S+ /, '')} – ${dayLabel(week[6], today).replace(/^\S+ /, '')}`
-      head = centerHeadHtml(esc(span), 'week')
-      card = cardHtml(`Week ${Number(weekKey(day).slice(-2))}`, digest(shown), summaryView('week', weekKey(day)), null, narrowed(f) ? 'Summary of the whole week' : null)
-      center = weekHtml(week.map((d) => ({ day: d, entries: shown.filter((e) => e.day === d) })), today, pick(shown)?.id ?? null)
+    } else if (v === 'days') {
+      const span = ui.journal.span
+      head = centerHeadHtml(esc(spanTitle(range, today)), span === 1 ? 'day' : span === 7 ? 'week' : `${span} days`, spanHtml(span))
+      const eyebrow = span === 7 ? `Week ${Number(weekKey(day).slice(-2))}` : span === 1 ? dayName(day, today) : `${span} days`
+      const whole = narrowed(f) ? (span === 7 ? 'Summary of the whole week' : 'Summary of the whole day') : null
+      card = cardHtml(eyebrow, digest(shown), sv ?? { summary: null, asking: null, expanded }, null, whole)
+      center = daysHtml(
+        range.map((d) => ({ day: d, entries: shown.filter((e) => e.day === d) })),
+        today,
+        day,
+        pick(shown)?.id ?? null
+      )
     } else if (f.project === null) {
       head = centerHeadHtml('Projects', 'day')
       center = projectListHtml(digest(shown).projects)
@@ -520,6 +525,7 @@ export function startApp(mode: Mode): void {
     const token = ++dayToken
     const from = day
     const fromWeek = weekDays(from)[0]
+    const fromStart = rangeFor(from)[0]
     day = next
     // The calendar follows the day: the tab's column always, the sidebar's popover while open.
     if (month !== null) month = monthOf(next)
@@ -539,7 +545,7 @@ export function startApp(mode: Mode): void {
       animate(panel.card, dir * 10)
       animate(panel.timeline, dir * 10)
     }
-    if (journal && (view() === 'day' || weekDays(next)[0] !== fromWeek)) {
+    if (journal && rangeFor(next)[0] !== fromStart) {
       journal.main.scrollTop = 0
       animate(journal.head, 0, 150)
       animate(journal.card, dir * 10)
@@ -547,9 +553,9 @@ export function startApp(mode: Mode): void {
     }
   }
 
-  /** ←/→: a day, or a week in the week view. */
+  /** ←/→: a day, or in Days the span shown: 1, 2 or 3 days, or a week. */
   function step(dir: Direction): void {
-    void setDay(addDays(day, view() === 'week' ? dir * 7 : dir))
+    void setDay(view() === 'days' ? stepSpan(day, ui.journal.span, dir) : addDays(day, dir))
   }
 
   /** Sidebar: moves between the timeline, entries and the Guide like a browser; the new view comes in from its side. `still`: no slide, as on load. */
@@ -962,8 +968,13 @@ export function startApp(mode: Mode): void {
         break
       }
       case 'view':
-        if ((value === 'day' || value === 'week' || value === 'project') && value !== ui.journal.view) setJournal({ view: value }, 0)
+        if ((value === 'day' || value === 'days' || value === 'project') && value !== ui.journal.view) setJournal({ view: value }, 0)
         break
+      case 'span': {
+        const span = Number(value)
+        if (isSpan(span) && span !== ui.journal.span) setJournal({ span }, 0)
+        break
+      }
       case 'pick-project':
         setJournal({ filter: { ...ui.journal.filter, project: value } }, 12)
         break

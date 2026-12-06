@@ -1,4 +1,4 @@
-// Calendar math on local YYYY-MM-DD days: the week strip, the month grid (Monday first) and the hours a day's clock spans.
+// Calendar math on local YYYY-MM-DD days: the week strip, the Days view's span, the month grid (Monday first) and the hours a day's clock spans.
 import { dayOf } from '../model'
 import { addDays, weekDays } from '../summary'
 
@@ -39,6 +39,38 @@ export function weekStrip(selected: string, today: string, counts: Readonly<Reco
     today: day === today,
     selected: day === selected
   }))
+}
+
+/** How many days the Days view shows: a rolling 1, 2 or 3, or the week. */
+export const SPANS = [1, 2, 3, 7] as const
+export type Span = (typeof SPANS)[number]
+export const isSpan = (value: unknown): value is Span => SPANS.includes(value as Span)
+
+/** The days a span shows, oldest first: 1 to 3 end on `day`; 7 is the week holding it, Monday to Sunday. */
+export const spanDays = (day: string, span: Span): string[] =>
+  span === 7 ? weekDays(day) : Array.from({ length: span }, (_, i) => addDays(day, i - span + 1))
+
+/** The day ←/→ lead to: a whole span away, so windows follow one another without a gap. */
+export const stepSpan = (day: string, span: Span, dir: -1 | 1): string => addDays(day, dir * span)
+
+/** "Sat 5 – Mon 7 Dec" for a few days, "30 Nov – 6 Dec" for a week; the start leaves out the month and year the end repeats, and a year shows when not this year's. */
+export function spanTitle(days: readonly string[], today: string): string {
+  const first = days[0]
+  const last = days[days.length - 1]
+  if (first === last) return dayLabel(first, today)
+  const weekday = days.length < 7
+  const part = (day: string, month: boolean, year: boolean): string => {
+    const d = noon(day)
+    const parts = [String(d.getDate())]
+    if (weekday) parts.unshift(WEEKDAYS[weekdayOf(day)])
+    if (month) parts.push(MONTHS[d.getMonth()].slice(0, 3))
+    if (year) parts.push(String(d.getFullYear()))
+    return parts.join(' ')
+  }
+  const thisYear = today.slice(0, 4)
+  const sameYear = first.slice(0, 4) === last.slice(0, 4)
+  const start = part(first, first.slice(0, 7) !== last.slice(0, 7), !sameYear && first.slice(0, 4) !== thisYear)
+  return `${start} – ${part(last, true, last.slice(0, 4) !== thisYear)}`
 }
 
 /** YYYY-MM of a day. */
