@@ -1,0 +1,65 @@
+import { assert, test } from 'orca/testing'
+import { addDays } from '../summary'
+import { addMonths, clockTime, dayLabel, dayName, hourRange, minuteOfDay, monthGrid, monthTitle, timeOf, weekdayOf, weekStrip } from './calendar'
+
+const at = (day: number, h: number, m = 0): number => new Date(2026, 11, day, h, m).getTime()
+
+test('the week strip runs Monday to Sunday around the selected day, with up to three dots', () => {
+  const strip = weekStrip('2026-12-05', '2026-12-04', { '2026-11-30': 2, '2026-12-02': 9, '2026-12-05': 7 })
+  assert.deepEqual(
+    strip.map((d) => d.day),
+    ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']
+  )
+  assert.deepEqual(strip.map((d) => d.letter).join(''), 'MTWTFSS')
+  assert.deepEqual(strip.map((d) => d.date), [30, 1, 2, 3, 4, 5, 6])
+  assert.deepEqual(strip.map((d) => d.dots), [2, 0, 3, 0, 0, 3, 0])
+  assert.deepEqual(strip.filter((d) => d.today).map((d) => d.day), ['2026-12-04'])
+  assert.deepEqual(strip.filter((d) => d.selected).map((d) => d.day), ['2026-12-05'])
+  assert.equal(weekStrip('2026-12-06', '2026-12-06', {})[6].day, '2026-12-06', 'a Sunday ends its own week')
+})
+
+test('the month grid starts on Monday and pads with nulls', () => {
+  const grid = monthGrid('2026-12')
+  assert.equal(grid.length, 5)
+  assert.deepEqual(grid[0], [null, '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'])
+  assert.deepEqual(grid[4], ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', null, null, null])
+  assert.equal(monthGrid('2027-02').flat().filter(Boolean).length, 28)
+  assert.equal(monthGrid('2026-06')[0][0], '2026-06-01', 'June 2026 starts on a Monday')
+  assert.equal(addMonths('2026-12', 1), '2027-01')
+  assert.equal(addMonths('2026-01', -1), '2025-12')
+  assert.equal(monthTitle('2026-12'), 'December 2026')
+})
+
+test('day stepping is safe across daylight-saving changes and month ends', () => {
+  for (const day of ['2026-03-08', '2026-03-29', '2026-10-25', '2026-11-01']) {
+    assert.equal(addDays(addDays(day, 1), -1), day)
+    assert.equal(addDays(day, 1) > day, true)
+  }
+  assert.equal(addDays('2026-03-28', 1), '2026-03-29')
+  assert.equal(addDays('2026-03-29', 1), '2026-03-30')
+  assert.equal(addDays('2026-11-01', -1), '2026-10-31')
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(weekdayOf('2026-03-29'), 6)
+})
+
+test('labels: weekday, date and month; the year only when it differs', () => {
+  assert.equal(dayLabel('2026-12-05', '2026-12-06'), 'Sat 5 Dec')
+  assert.equal(dayLabel('2025-12-05', '2026-12-06'), 'Fri 5 Dec 2025')
+  assert.equal(dayName('2026-12-06', '2026-12-06'), 'Today')
+  assert.equal(dayName('2026-12-05', '2026-12-06'), 'Yesterday')
+  assert.equal(timeOf(at(5, 9, 5)), '09:05')
+  assert.equal(clockTime(545), '09:05')
+  assert.equal(clockTime(1440), '24:00', 'the end of the day reads as 24:00')
+})
+
+test('hour range: 8 to 18 at least, widened to the earliest start and latest end', () => {
+  const later = at(9, 12)
+  assert.deepEqual(hourRange([], '2026-12-05', later), { start: 8, end: 18 })
+  assert.deepEqual(hourRange([{ startedAt: at(5, 6, 30), endedAt: at(5, 9) }], '2026-12-05', later), { start: 6, end: 18 })
+  assert.deepEqual(hourRange([{ startedAt: at(5, 10), endedAt: at(5, 20, 10) }], '2026-12-05', later), { start: 8, end: 21 })
+  assert.deepEqual(hourRange([{ startedAt: at(5, 10), endedAt: at(6, 1) }], '2026-12-05', later), { start: 8, end: 24 }, 'past midnight runs to the end of the day')
+  assert.deepEqual(hourRange([], '2026-12-05', at(5, 19, 20)), { start: 8, end: 20 }, 'today reaches now')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 9), endedAt: null }], '2026-12-05', at(5, 18, 40)), { start: 8, end: 19 }, 'running work reaches now')
+  assert.equal(minuteOfDay(at(4, 23), '2026-12-05'), 0)
+  assert.equal(minuteOfDay(at(5, 13, 15), '2026-12-05'), 795)
+})

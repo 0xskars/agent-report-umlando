@@ -1,0 +1,24 @@
+/* The art pages' background: a few large colour fields, blurred into each other, under fine film grain. Put
+   <div class="backdrop"><i></i><i></i><i></i><i></i></div> first in <body class="dark|light">, and give each <i> its place with --x, --y, --s. */
+.backdrop { position: absolute; inset: 0; overflow: hidden; }
+.dark .backdrop { background: #0f1012; }
+.light .backdrop { background: #f4f4f7; }
+
+/* The fields: the icon's blue leads, then its purple, a touch of orange and a second blue, all muted. */
+.backdrop i {
+  position: absolute; left: var(--x); top: var(--y); width: var(--s); height: var(--s);
+  border-radius: 50%; transform: translate(-50%, -50%); filter: blur(110px);
+}
+.dark .backdrop i:nth-child(1) { background: rgba(91, 141, 239, 0.45); }
+.dark .backdrop i:nth-child(2) { background: rgba(160, 126, 232, 0.32); }
+.dark .backdrop i:nth-child(3) { background: rgba(240, 154, 74, 0.14); }
+.dark .backdrop i:nth-child(4) { background: rgba(108, 156, 240, 0.16); }
+.light .backdrop i:nth-child(1) { background: rgba(91, 141, 239, 0.28); }
+.light .backdrop i:nth-child(2) { background: rgba(160, 126, 232, 0.2); }
+.light .backdrop i:nth-child(3) { background: rgba(240, 154, 74, 0.16); }
+.light .backdrop i:nth-child(4) { background: rgba(108, 156, 240, 0.16); }
+
+/* Film grain: sparse specks of fractal noise in two strengths, light on dark and dark on light; crisp at 2x, and few enough levels to keep the PNGs small. */
+.backdrop::after { content: ''; position: absolute; inset: 0; background-size: 320px 320px; }
+.dark .backdrop::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 0 0 0 0.5 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"); opacity: 0.1; }
+.light .backdrop::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 0 0 0 0.5 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"); opacity: 0.08; }

@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a security issue
+    url: https://github.com/0xskars/agent-report-umlando/security/advisories/new
+    about: Please report vulnerabilities privately, not as an issue.

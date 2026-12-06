@@ -1,0 +1,283 @@
+import { assert, test } from 'orca/testing'
+import { colorSlot, newEntry, NO_FILTER, type Entry } from '../model'
+import { digest } from '../summary'
+import {
+  cardHtml,
+  chipsHtml,
+  clockLayout,
+  connectHtml,
+  countsHtml,
+  dayClockHtml,
+  detailsBodyHtml,
+  entryMenuItems,
+  entryRowHtml,
+  filterBarHtml,
+  moreItems,
+  presetRange,
+  projectItems,
+  timeItems,
+  timeLabel,
+  liveHtml,
+  metaParts,
+  timelineHtml,
+  weekHtml,
+  whenText
+} from './view'
+
+const at = (h: number, m = 0): number => new Date(2026, 11, 5, h, m).getTime()
+
+function entry(id: string, start: number, fields: Partial<Entry> = {}): Entry {
+  return newEntry(id, start, { endedAt: start + 30 * 60_000, title: `Entry ${id}`, ...fields })
+}
+
+const fix = entry('fix', at(16, 40), {
+  endedAt: at(17, 25),
+  title: 'Fix login <redirect> loop',
+  kind: 'fix',
+  status: 'done',
+  project: 'acme/web',
+  branch: 'fix/login',
+  agent: 'claude',
+  files: ['src/auth/session.ts', 'src/routes/login.ts', 'middleware.ts'],
+  commits: [
+    { sha: 'a1b2c3d4e5', subject: 'Guard expired cookies' },
+    { sha: 'e4f5a6b7c8', subject: 'Move guard to middleware' }
+  ],
+  activeMs: 45 * 60_000
+})
+
+test('an entry row: time, a dot in its project colour, escaped title, chips and meta', () => {
+  const html = entryRowHtml(fix, false)
+  assert.match(html, /<time class="entry-time">16:40<\/time>/)
+  assert.match(html, new RegExp(`<span class="entry-dot" data-slot="${colorSlot('acme/web')}"`))
+  assert.match(html, /<span class="entry-title">Fix login &#60;redirect&#62; loop<\/span>/)
+  assert.match(html, /data-action="open-entry" data-id="fix"/)
+  assert.deepEqual(metaParts(fix), ['claude', 'fix', '3 files', '2 commits', 'done'])
+  assert.match(html, /<span class="meta"><span class="meta-agent">claude<\/span><span class="meta-kind"><span class="sep"> · <\/span>fix<\/span><span class="meta-what"><span class="sep"> · <\/span>3 files/, 'each segment carries its separator, so a dropped kind takes its own')
+  assert.ok(!html.includes('is-running'))
+})
+
+test('the meta line names the agent and its session first, so who did it shows without opening', () => {
+  const omp = { ...fix, agent: 'omp', sessionTitle: 'Research the <API>' }
+  assert.deepEqual(metaParts(omp).slice(0, 3), ['omp', 'Research the <API>', 'fix'])
+  assert.match(entryRowHtml(omp, false), /<span class="meta-agent">omp<\/span><span class="meta-session" title="Research the &#60;API&#62;"><span class="sep"> · <\/span>Research the &#60;API&#62;<\/span><span class="meta-kind">/)
+  assert.deepEqual(metaParts({ ...fix, agent: null }), ['fix', '3 files', '2 commits', 'done'], 'no agent, no lead')
+})
+
+test('running work shows "working…" in place of a status, and a selected row is marked', () => {
+  const running = { ...fix, endedAt: null, status: null, next: ['Add an e2e test'] }
+  assert.deepEqual(metaParts(running), ['claude', 'fix', '3 files', '2 commits', '1 next step', 'working…'])
+  const html = entryRowHtml(running, true)
+  assert.match(html, /class="entry is-running is-selected"/)
+  assert.match(html, /<span class="working">working…<\/span>/)
+  assert.equal(whenText(running), '16:40 – now · 45m active · working…')
+  assert.equal(whenText(fix), '16:40 – 17:25 · 45m active · done')
+})
+
+test('chips: rows keep one truncating line of project and branch; the details add agent, kind and labels and wrap', () => {
+  const row = chipsHtml(fix)
+  assert.match(row, /^<span class="chips">/)
+  assert.equal([...row.matchAll(/class="chip is-(\w+)"/g)].map((m) => m[1]).join(','), 'project,branch', 'the meta line names the agent')
+  assert.match(row, /<span class="chip is-branch" title="Branch: fix\/login">fix\/login<\/span>/)
+  const full = chipsHtml({ ...fix, labels: ['auth'] }, true)
+  assert.match(full, /^<span class="chips is-wrap">/)
+  assert.match(full, /class="chip is-agent"[^>]*>claude</)
+  assert.match(full, /class="chip is-kind"[^>]*>fix</)
+  assert.match(full, /class="chip is-label"[^>]*>#auth</)
+  assert.equal(chipsHtml(entry('bare', at(9))), '', 'no chips, no row')
+  assert.equal([...chipsHtml({ ...fix, branch: 'main' }).matchAll(/class="chip /g)].length, 1, 'rows skip main')
+})
+
+test('the timeline lists newest first', () => {
+  const html = timelineHtml([entry('a', at(9)), entry('c', at(14)), entry('b', at(11))], 'b')
+  assert.deepEqual(
+    [...html.matchAll(/<li class="entry[^"]*" data-id="(\w)"/g)].map((m) => m[1]),
+    ['c', 'b', 'a']
+  )
+  assert.match(html, /class="entry is-selected" data-id="b"/)
+})
+
+const V = { editingTitle: false, allFiles: false, sessionOnly: false }
+
+test('details show each section only when it has something', () => {
+  const bare = detailsBodyHtml(entry('bare', at(9)), V)
+  for (const sec of ['session', 'body', 'files', 'commits', 'next', 'links']) assert.ok(!bare.includes(`data-sec="${sec}"`), sec)
+  assert.ok(!bare.includes('entry-resume'), 'no session, no Resume')
+  assert.match(bare, /data-action="entry-open"/)
+
+  const full = detailsBodyHtml(
+    { ...fix, body: 'Expired cookie no longer loops', next: ['E2E test'], links: ['https://github.com/acme/web/pull/42'], sessionId: 's1', workspaceId: 'w1' },
+    V
+  )
+  for (const sec of ['session', 'body', 'files', 'commits', 'next', 'links']) assert.ok(full.includes(`data-sec="${sec}"`), sec)
+  assert.match(full, /<h3 class="d-label">What changed<\/h3><div class="md"><p>Expired cookie no longer loops<\/p><\/div>/)
+  assert.match(full, /<span class="file-dir">src\/auth\/<\/span><span class="file-name">session.ts<\/span>/)
+  assert.match(full, /<code>a1b2c3d<\/code><span>Guard expired cookies<\/span>/)
+  assert.match(full, /data-action="link" data-href="https:\/\/github.com\/acme\/web\/pull\/42"[^>]*>github.com\/acme\/web\/pull\/42</)
+  assert.match(full, /data-action="entry-resume"/)
+  assert.ok(!detailsBodyHtml({ ...fix, sessionId: 's1' }, V).includes('entry-resume'), 'Resume needs a workspace too')
+})
+
+test('details: the session section says which agent and session, how it was recorded, and filters to it', () => {
+  const html = detailsBodyHtml({ ...fix, agent: 'omp', sessionId: '0123456789abcdef', sessionTitle: 'Research Umlando', source: 'agent' }, V)
+  assert.match(html, /<p class="session"><span class="session-agent">omp<\/span><span class="sep"> · <\/span><span class="session-title" title="Research Umlando">Research Umlando<\/span><\/p>/, 'the agent and the title never run together')
+  assert.match(html, /<code class="session-id" title="0123456789abcdef">01234567<\/code><span class="sep"> · <\/span>Reported by the agent/)
+  assert.match(html, /data-action="only-session" data-value="0123456789abcdef">Show only this session/)
+  const auto = detailsBodyHtml({ ...fix, sessionId: 's1', sessionTitle: null }, { ...V, sessionOnly: true })
+  assert.match(auto, /is-untitled">Untitled session/)
+  assert.match(auto, /Captured automatically/)
+  assert.match(auto, /data-action="clear-filter" data-key="session">Show all sessions/)
+  assert.ok(!detailsBodyHtml({ ...fix, sessionId: null }, V).includes('only-session'), 'no session id, nothing to filter by')
+})
+
+test('details: the title edits in place; long file lists fold', () => {
+  const editing = detailsBodyHtml(fix, { ...V, editingTitle: true })
+  assert.match(editing, /<textarea id="d-title-input"[^>]*>Fix login &#60;redirect&#62; loop<\/textarea>/)
+  assert.ok(!editing.includes('data-action="edit-title"'))
+  const many = { ...fix, files: Array.from({ length: 20 }, (_, i) => `src/f${i}.ts`) }
+  assert.equal([...detailsBodyHtml(many, V).matchAll(/class="file"/g)].length, 12)
+  assert.match(detailsBodyHtml(many, V), /Show 8 more/)
+  assert.equal([...detailsBodyHtml(many, { ...V, allFiles: true }).matchAll(/class="file"/g)].length, 20)
+})
+
+test('the ⋯ menu: Kind and Status lists tick the current value; Move to project lists known ones; Delete asks again', () => {
+  assert.deepEqual(entryMenuItems(fix, 'root').items.map((i) => i.value), ['sub:kind', 'sub:status', 'sub:project', 'delete'])
+  const move = entryMenuItems(fix, 'project', ['acme/api', 'acme/docs'])
+  assert.deepEqual(move.items.map((i) => i.value), ['project:', 'project:acme/web', 'project:acme/api', 'project:acme/docs'], 'No project, the entry’s own, then the known ones')
+  assert.deepEqual(move.current, ['project:acme/web'])
+  assert.deepEqual(entryMenuItems(fix, 'kind').current, ['kind:fix'])
+  assert.deepEqual(entryMenuItems({ ...fix, status: null }, 'status').current, ['status:'])
+  assert.deepEqual(entryMenuItems(fix, 'confirm').items.map((i) => i.value), ['delete-confirm', 'delete-cancel'])
+})
+
+test('day clock: blocks from start to end (or now), one lane per project in order of first start', () => {
+  const web = entry('web', at(9, 30), { endedAt: at(11, 30), project: 'acme/web' })
+  const api = entry('api', at(10), { endedAt: at(14), project: 'acme/api' })
+  const web2 = entry('web2', at(14), { endedAt: at(16, 30), project: 'acme/web' })
+  const docs = entry('docs', at(15), { endedAt: null, project: 'acme/docs' })
+  const layout = clockLayout([docs, web2, api, web], '2026-12-05', at(17, 40))
+  assert.equal(layout.start, 8)
+  assert.equal(layout.end, 18)
+  assert.equal(layout.lanes, 3)
+  const byId = Object.fromEntries(layout.blocks.map((b) => [b.id, b]))
+  assert.deepEqual([byId.web.lane, byId.api.lane, byId.web2.lane, byId.docs.lane], [0, 1, 0, 2])
+  assert.equal(byId.web.top, 15, '9:30 is 1.5 of 10 hours down')
+  assert.equal(byId.web.height, 20)
+  assert.equal(byId.api.top, 20)
+  assert.equal(byId.api.height, 40)
+  assert.equal(byId.docs.running, true)
+  assert.equal(byId.docs.height, pct((160 / 600) * 100), 'running work reaches now')
+  assert.equal(byId.web.label, 'web')
+  assert.equal(layout.now, pct((580 / 600) * 100))
+  const html = dayClockHtml(layout, 'api')
+  assert.match(html, /<div class="clock" data-hours="10" data-lanes="3">/)
+  assert.match(html, /class="block is-selected"[^>]*data-id="api"[^>]*data-top="20" data-height="40" data-lane="1"/)
+  assert.match(html, /class="block is-running"[^>]*data-id="docs"/)
+  assert.equal([...html.matchAll(/class="clock-hour"/g)].length, 11)
+  assert.match(html, /class="clock-now" data-top="96.67"/)
+  assert.equal(clockLayout([web], '2026-12-04', at(17)).now, null, 'no now line on another day')
+
+  const filtered = clockLayout([docs, web2, api, web], '2026-12-05', at(17, 40), { ...NO_FILTER, project: 'acme/web', time: { from: 600, to: 720 } })
+  assert.deepEqual(
+    filtered.blocks.map((b) => [b.id, b.faded]),
+    [
+      ['web', false],
+      ['api', true],
+      ['web2', true],
+      ['docs', true]
+    ],
+    'outside the project or the hours, a block fades; it never leaves'
+  )
+  assert.deepEqual(filtered.range, { top: 20, height: 20, from: 600, to: 720 })
+  const shaded = dayClockHtml(filtered, null)
+  assert.match(shaded, /<div class="clock-range" data-top="20" data-height="20"/)
+  assert.match(shaded, /class="clock-h is-on" type="button" data-action="hour" data-hour="10"/)
+  assert.match(shaded, /class="clock-h" type="button" data-action="hour" data-hour="12"/)
+  assert.match(shaded, /class="block is-faded"[^>]*data-id="api"/)
+})
+
+const pct = (n: number): number => Math.round(n * 100) / 100
+
+test('week columns run Monday to Sunday, each day oldest first', () => {
+  const days = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']
+  const html = weekHtml(
+    days.map((day) => ({ day, entries: day === '2026-12-05' ? [entry('late', at(15)), entry('early', at(9))] : [] })),
+    '2026-12-05',
+    null
+  )
+  assert.equal([...html.matchAll(/class="week-col/g)].length, 7)
+  assert.match(html, /class="week-col is-today"/)
+  assert.deepEqual([...html.matchAll(/data-action="open-entry" data-id="(\w+)"/g)].map((m) => m[1]), ['early', 'late'])
+})
+
+test('summary card: the digest line, then the summary or a gist; asking replaces Summarize', () => {
+  const d = digest([fix, entry('api', at(14), { project: 'acme/api', title: 'Rate limit' })])
+  const quiet = cardHtml('Today', d, { summary: null, asking: null, expanded: false }, { scope: 'day' })
+  assert.match(quiet, /<p class="card-line">2 entries · 2 projects/)
+  assert.match(quiet, /data-action="summarize" data-scope="day"/)
+  assert.match(quiet, /<p class="card-quiet">acme\/api: Rate limit · acme\/web: Fix login &#60;redirect&#62; loop<\/p>/)
+  const asking = cardHtml('Today', d, { summary: null, asking: 'claude', expanded: false }, { scope: 'day' })
+  assert.match(asking, /Asking claude…/)
+  assert.ok(!asking.includes('data-action="summarize"'))
+  const done = cardHtml('Today', d, { summary: { scope: 'day', name: '2026-12-05', text: '**Login** fixed', at: 1, agent: 'claude' }, asking: null, expanded: false }, { scope: 'day' })
+  assert.match(done, /<div class="sum"><div class="md sum-text"><p><strong>Login<\/strong> fixed<\/p><\/div><\/div>/)
+  assert.ok(!done.includes('sum-note'), 'unfiltered: no note')
+  const narrowed = cardHtml('Today', digest([fix]), { summary: { scope: 'day', name: '2026-12-05', text: 'All of it', at: 1, agent: 'claude' }, asking: null, expanded: false }, { scope: 'day' }, 'Summary of the whole day')
+  assert.match(narrowed, /<p class="card-line">1 entry · 1 project · 45m<\/p><p class="sum-note">Summary of the whole day<\/p><div class="sum">/, 'the digest follows the filters; the stored summary says it covers more')
+  assert.ok(!cardHtml('Today', digest([]), { summary: null, asking: null, expanded: false }, { scope: 'day' }).includes('summarize'), 'nothing to summarize')
+})
+
+test('filter pills: project and time menus, presets as minutes, and the quiet third pill', () => {
+  assert.deepEqual(presetRange('morning', 0), { from: 360, to: 720 })
+  assert.deepEqual(presetRange('night', 0), { from: 0, to: 360 })
+  assert.deepEqual(presetRange('this-hour', 14 * 60 + 25), { from: 840, to: 900 })
+  assert.deepEqual(presetRange('last-hour', 14 * 60 + 25), { from: 806, to: 866 }, 'the last hour includes the current minute')
+  assert.equal(presetRange('any', 0), null)
+  assert.equal(timeLabel({ from: 720, to: 1080 }), 'Afternoon')
+  assert.equal(timeLabel({ from: 540, to: 660 }), '09:00–11:00')
+
+  const projects = projectItems(['acme/web', 'acme/api'], { ...NO_FILTER, project: 'acme/docs' })
+  assert.deepEqual(projects.items.map((i) => i.value), ['all', 'project:acme/docs', 'project:acme/web', 'project:acme/api'], 'a held project stays listed')
+  assert.deepEqual(projects.current, ['project:acme/docs'])
+
+  const otherDay = timeItems(NO_FILTER, false, 600)
+  assert.deepEqual(otherDay.current, ['any'])
+  assert.deepEqual(otherDay.items.filter((i) => i.disabled).map((i) => i.value), ['last-hour', 'this-hour'], 'relative hours are for today only')
+  assert.deepEqual(timeItems({ ...NO_FILTER, time: { from: 360, to: 720 } }, true, 600).current, ['morning'])
+  const custom = timeItems({ ...NO_FILTER, time: { from: 540, to: 660 } }, true, 600)
+  assert.deepEqual(custom.current, ['custom'])
+  assert.equal(custom.items[1].label, '09:00–11:00', 'a picked range shows right under Any time')
+
+  const more = moreItems([fix], { ...NO_FILTER, agent: 'codex', session: 'abcdef123456' }, 'Research Umlando')
+  assert.deepEqual(more.items.map((i) => i.value), ['agent:claude', 'agent:codex', 'kind:fix', 'session:abcdef123456'])
+  assert.deepEqual(more.current, ['agent:codex', 'session:abcdef123456'])
+
+  const quiet = filterBarHtml(NO_FILTER, {}, null)
+  assert.match(quiet, /data-menu="f-project"[^]*All projects[^]*data-menu="f-time"[^]*Any time[^]*data-menu="f-more"/)
+  assert.ok(!quiet.includes('pill-x') && !quiet.includes('filters-clear'))
+  const set = filterBarHtml({ ...NO_FILTER, project: 'acme/web', time: { from: 360, to: 720 } }, {}, null)
+  assert.match(set, /class="menu pill pill-project is-on"[^]*<span class="pill-text">acme\/web<\/span><span class="pill-x" role="button" data-action="clear-filter" data-key="project"/)
+  assert.match(set, /<span class="pill-text">Morning<\/span><span class="pill-x"[^>]*data-key="time"/)
+  assert.match(set, /data-action="clear-filter" data-key="all">Clear</, 'several on: one Clear')
+  assert.match(filterBarHtml({ ...NO_FILTER, session: 'abcdef123456' }, {}, 'Research Umlando'), /pill-more is-on[^]*<span class="pill-text">Research Umlando<\/span>/)
+})
+
+test('live line and counts with All projects first; each group counts what the other filters keep', () => {
+  assert.equal(liveHtml([]), '')
+  assert.match(liveHtml([{ agent: 'claude', project: 'acme/api' }, { agent: 'codex', project: 'acme/docs' }]), /2 agents working<\/span><span class="sep"> · <\/span><span class="live-where">acme\/api, acme\/docs/)
+  const api = entry('api', at(10), { project: 'acme/api', agent: 'codex', kind: 'feature' })
+  const facets = { project: digest([fix, api]), agent: digest([fix]), kind: digest([fix]) }
+  const counts = countsHtml(facets, { ...NO_FILTER, project: 'acme/web' })
+  assert.match(counts, /class="count is-on" type="button" data-action="filter" data-key="project" data-value="acme\/web" aria-pressed="true"/)
+  assert.match(counts, /data-value="acme\/api"[^]*?<span class="n">1</, 'other projects stay listed to switch to')
+  assert.ok(!counts.includes('data-value="codex"'), 'agents count only what the project keeps')
+  assert.match(countsHtml(facets, NO_FILTER), /<ul><li><button class="count is-all is-on"[^>]*data-value=""[^]*All projects<\/span><span class="n">2</)
+})
+
+test('first run: the MCP URL to copy, the server state and the way to the Guide', () => {
+  assert.match(connectHtml(null, null), /http:\/\/127.0.0.1:41917\/mcp/)
+  assert.match(connectHtml(null, null), /<button class="link" type="button" data-action="open-guide">Open the Guide<\/button>/)
+  assert.match(connectHtml({ url: 'http://127.0.0.1:41917/mcp', listening: true, error: null }, null), /class="server is-ok"/)
+  assert.match(connectHtml({ url: '', listening: false, error: 'Port 41917 is taken' }, 'ok'), /class="server is-error"[^]*Port 41917 is taken/)
+  assert.match(connectHtml(null, 'ok'), /<button class="copy-btn is-copied" type="button" data-action="copy-url" data-value="http:\/\/127.0.0.1:41917\/mcp" aria-label="Copy the URL">/)
+})

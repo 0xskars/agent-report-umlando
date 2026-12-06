@@ -1,0 +1,43 @@
+<p align="center"><img src="images/icon.png" alt="" width="128" /></p>
+
+<h1 align="center">Agent Report Umlando</h1>
+
+<p align="center">Work log and daily changelog for your coding agents in <a href="https://orca.dev">Orca</a>: what changed, where and when, by project, branch and agent.</p>
+
+<p align="center">
+  <a href="https://github.com/0xskars/agent-report-umlando/actions/workflows/ci.yml"><img src="https://github.com/0xskars/agent-report-umlando/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/0xskars/agent-report-umlando/releases/latest"><img src="https://img.shields.io/github/v/release/0xskars/agent-report-umlando?label=release&color=5b8def" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/license-MIT-5b8def" alt="License: MIT" />
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/hero-dark.png" />
+    <img src="images/hero-light.png" alt="See what your agents did: the Umlando sidebar in front, with callouts for filters by project and hour, live agents and who did each entry; an entry's details beside it and the worklog's day clock behind" width="960" />
+  </picture>
+</p>
+
+## Features
+
+- **Automatic capture**: every stretch of agent work becomes an entry, with its commits, changed files and outcome. [How entries arrive →](docs/guide.md#how-entries-arrive)
+- **Agent reports**: agents write what they did, what is left and why, through the `umlando` MCP server. [Connect agents →](docs/guide.md#connect-agents)
+- **Who did it**: every entry names its agent and session, and whether it was captured or reported; show only one session in a click. [Who did it →](docs/guide.md#who-did-it)
+- **Day timeline**: pick a day from the week strip and read it like a changelog, newest first. [Sidebar →](docs/guide.md#sidebar)
+- **Filters**: one project or all, a time of day, an agent, a kind or a session; they stay as you change days. [Filters →](docs/guide.md#filters)
+- **Projects per repository**: entries are labelled with the repository they touched, even in a folder holding many repos. [Projects →](docs/guide.md#projects)
+- **Large view**: a day clock with a lane per project, Week and Project, in a tab of their own. [Large view →](docs/guide.md#large-view)
+- **Summaries**: plain counts and active time always; **Summarize** asks an agent for a written one. [Summaries →](docs/guide.md#summaries)
+- **Open or resume**: jump to an entry's terminal, or resume its agent session. [Sidebar →](docs/guide.md#sidebar)
+- **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md. [Guide →](docs/guide.md)
+
+## Install
+
+Get Agent Report Umlando from [Orca plugins](https://orca.dev/plugins/0xskars/agent-report-umlando), or run:
+
+```sh
+orca plugin install 0xskars/agent-report-umlando
+```
+
+## License
+
+[MIT](LICENSE)

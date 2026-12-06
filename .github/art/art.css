@@ -1,0 +1,41 @@
+/* The art pages' type, frames and callouts, over backdrop.css. Pages are laid out at 1600×1000 CSS pixels; art.js crops the shots and draws the leaders. */
+html, body { margin: 0; width: 1600px; height: 1000px; overflow: hidden; }
+body { position: relative; font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.dark { --fg: #f2f2f4; --muted: #9a9ca6; --accent: #7aa5f2; --line: rgba(255, 255, 255, 0.34); --stop-ring: #0f1012; }
+.light { --fg: #15161a; --muted: #5d616c; --accent: #3b78e7; --line: rgba(20, 22, 40, 0.3); --stop-ring: #ffffff; }
+body { color: var(--fg); }
+
+/* Copy: an accent, letter-spaced eyebrow; a big, tight headline; a value line whose bold phrases carry it. */
+.eyebrow { font-size: 17px; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; color: var(--accent); }
+.headline { margin: 0; font-weight: 750; letter-spacing: -0.035em; line-height: 1.02; }
+.value { margin: 0; color: var(--muted); letter-spacing: -0.01em; }
+.value b { color: var(--fg); font-weight: 600; }
+
+/* A cropped capture: real UI in a window frame, lifted off the backdrop. */
+.shot { position: absolute; overflow: hidden; border-radius: 18px; }
+.shot > img { position: absolute; max-width: none; }
+.dark .shot { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.13), 0 2px 4px rgba(0, 0, 0, 0.3), 0 40px 110px rgba(0, 0, 0, 0.62); }
+.light .shot { box-shadow: 0 0 0 1px rgba(20, 20, 40, 0.09), 0 2px 4px rgba(30, 30, 60, 0.05), 0 34px 90px rgba(40, 44, 90, 0.2); }
+/* A detail lifted further, nearer the eye. */
+.dark .shot.near { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 4px 10px rgba(0, 0, 0, 0.35), 0 50px 120px rgba(0, 0, 0, 0.75); }
+.light .shot.near { box-shadow: 0 0 0 1px rgba(20, 20, 40, 0.1), 0 4px 10px rgba(30, 30, 60, 0.07), 0 44px 110px rgba(40, 44, 90, 0.3); }
+
+/* Callouts: a small label, a hairline, and one of the icon's stops on the thing it names. */
+.callout { position: absolute; z-index: 20; font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -0.005em; white-space: nowrap; }
+.callout small { display: block; font-size: 15px; line-height: 20px; font-weight: 450; color: var(--muted); }
+.leaders { position: absolute; inset: 0; z-index: 19; overflow: visible; pointer-events: none; }
+.leader { stroke: var(--line); stroke-width: 1.5; }
+.halo { opacity: 0.22; }
+/* A callout on the rail: its own stop starts the label, and the rail runs through them all. */
+.callout.on-rail { padding-left: 36px; }
+.callout.on-rail::before { content: ''; position: absolute; left: 0; top: 5.5px; width: 15px; height: 15px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 4px var(--stop-ring); }
+.stop { stroke: var(--stop-ring); stroke-width: 2.5; }
+
+/* The icon's motif: a rail with three coloured stops. */
+.rail { position: absolute; width: 3px; border-radius: 2px; }
+.dark .rail { background: linear-gradient(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06)); }
+.light .rail { background: linear-gradient(rgba(20, 20, 40, 0.22), rgba(20, 20, 40, 0.05)); }
+.rail i { position: absolute; left: 50%; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; box-shadow: 0 0 0 4px var(--stop-ring); }
+.rail i:nth-child(1) { background: #5b8def; }
+.rail i:nth-child(2) { background: #f09a4a; }
+.rail i:nth-child(3) { background: #a07ee8; }

@@ -1,0 +1,44 @@
+<!-- The plugin icon (images/icon.png): a timeline, a rail of three coloured stops each beside a line of work. make.sh renders it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="tile" cx="0.5" cy="0.08" r="1.05">
+      <stop offset="0" stop-color="#2b2b2f" /><stop offset="0.45" stop-color="#111113" /><stop offset="1" stop-color="#050506" />
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35" /><stop offset="0.3" stop-color="#fff" stop-opacity="0.06" />
+      <stop offset="0.85" stop-color="#fff" stop-opacity="0.03" /><stop offset="1" stop-color="#fff" stop-opacity="0.18" />
+    </linearGradient>
+    <clipPath id="tileclip"><rect x="100" y="100" width="824" height="824" rx="185" /></clipPath>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12" /><feOffset dy="14" result="b" />
+      <feFlood flood-color="#000" flood-opacity="0.55" /><feComposite in2="b" operator="in" result="s" />
+      <feMerge><feMergeNode in="s" /><feMergeNode in="SourceGraphic" /></feMerge>
+    </filter>
+    <linearGradient id="rail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b6e78" /><stop offset="1" stop-color="#3a3c43" />
+    </linearGradient>
+    <!-- Each stop is flat colour, lit a little from above. -->
+    <radialGradient id="blue" cx="0.35" cy="0.25" r="0.9"><stop offset="0" stop-color="#8fb3f6" /><stop offset="0.55" stop-color="#5b8def" /><stop offset="1" stop-color="#3f6fd0" /></radialGradient>
+    <radialGradient id="orange" cx="0.35" cy="0.25" r="0.9"><stop offset="0" stop-color="#f8be84" /><stop offset="0.55" stop-color="#f09a4a" /><stop offset="1" stop-color="#d27a2c" /></radialGradient>
+    <radialGradient id="purple" cx="0.35" cy="0.25" r="0.9"><stop offset="0" stop-color="#c4adf2" /><stop offset="0.55" stop-color="#a07ee8" /><stop offset="1" stop-color="#7f5ccc" /></radialGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset="1" stop-color="#d9dbe1" /></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)" />
+  <!-- Content spans x 294–748, set 9 right of centre since the ragged bars read lighter than the stops. -->
+  <g clip-path="url(#tileclip)">
+    <g filter="url(#drop)">
+      <rect x="332" y="336" width="16" height="352" rx="8" fill="url(#rail)" />
+      <g stroke="#111113" stroke-width="14">
+        <circle cx="340" cy="336" r="46" fill="url(#blue)" />
+        <circle cx="340" cy="512" r="46" fill="url(#orange)" />
+        <circle cx="340" cy="688" r="46" fill="url(#purple)" />
+      </g>
+      <g fill="url(#bar)">
+        <rect x="426" y="306" width="322" height="60" rx="30" />
+        <rect x="426" y="482" width="236" height="60" rx="30" />
+        <rect x="426" y="658" width="282" height="60" rx="30" />
+      </g>
+    </g>
+  </g>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#rim)" stroke-width="2" />
+</svg>

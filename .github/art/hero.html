@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The README hero (images/hero-dark.png, hero-light.png): the copy and three callouts on a rail of the icon's stops on the left; the sidebar in front,
+     an entry's details beside it and the worklog's day clock further back. make.sh renders it at 1600×1000 ×1.6 (2560×1600); the hash picks the theme. -->
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="backdrop.css" />
+<link rel="stylesheet" href="art.css" />
+<style>
+  .copy { position: absolute; left: 96px; top: 92px; width: 500px; }
+  .copy .eyebrow { margin-bottom: 20px; }
+  .copy .headline { font-size: 72px; margin-bottom: 24px; }
+  .copy .value { font-size: 25px; line-height: 1.42; }
+
+  /* The far layer: the day clock, turned away. */
+  #clock { transform: perspective(2200px) rotateY(-16deg) rotateX(4deg); transform-origin: 0 50%; }
+  .dark #clock { filter: brightness(0.92); }
+</style>
+</head>
+<body>
+  <div class="backdrop">
+    <i style="--x: 1180px; --y: 520px; --s: 1000px"></i>
+    <i style="--x: 300px; --y: 1080px; --s: 760px"></i>
+    <i style="--x: 1560px; --y: 1000px; --s: 520px"></i>
+    <i style="--x: 700px; --y: -60px; --s: 560px"></i>
+  </div>
+
+  <div class="copy">
+    <div class="eyebrow">Work log for coding agents</div>
+    <h1 class="headline">See what your agents did.</h1>
+    <p class="value">Every session, logged as it works: <b>who</b> did it, <b>where</b> and <b>when</b>.</p>
+  </div>
+
+  <div class="shot" id="clock" data-shot="day" data-crop="244 290 724 540" style="left: 840px; top: 80px; width: 720px"></div>
+  <div class="shot near" id="entry" data-shot="details" data-crop="@time..@files 10 14 16 14" style="left: 1150px; top: 470px; width: 410px"></div>
+  <div class="shot near" id="list" data-shot="list" data-crop="0 44 420 828" style="left: 640px; top: 390px; width: 470px"></div>
+
+  <div class="rail spans"></div>
+  <div class="callout on-rail" data-level data-to="list:filters" data-at="0 0.5 -6 0" data-tone="blue" style="left: 96px">Filter by project and hour</div>
+  <div class="callout on-rail" data-level data-to="list:liveDot" data-at="0 0.5 -6 0" data-tone="orange" style="left: 96px">Live agents</div>
+  <div class="callout on-rail" data-level data-to="list:agent" data-at="0 0.5 -6 0" data-tone="purple" style="left: 96px">Who did it<small>Agent, session, project, branch</small></div>
+
+  <script src="demo/captures/marks.js"></script>
+  <script src="art.js"></script>
+</body>
+</html>

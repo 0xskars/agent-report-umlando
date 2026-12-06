@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- The catalog cover (images/cover.png), 1600×1000: the name and what it is on the left, set on the icon's rail of three stops; on the right the
+     sidebar in front, an entry's details beside it and the worklog's day clock turned away behind. make.sh renders it dark; #light previews light. -->
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="backdrop.css" />
+<link rel="stylesheet" href="art.css" />
+<style>
+  .text { position: absolute; left: 150px; top: 262px; width: 600px; }
+  .text .eyebrow { font-size: 21px; letter-spacing: 0.32em; margin-bottom: 26px; }
+  /* Pulled left by the U's side bearing, so its stem lines up with every line of text. */
+  h1 { font-size: 140px; line-height: 0.95; letter-spacing: -0.045em; margin: 0 0 42px -0.04em; font-weight: 800; }
+  .text .value { font-size: 31px; line-height: 1.36; }
+
+  /* The rail runs past the copy, a stop level with each part of it. */
+  .rail { left: 104px; top: 190px; height: 640px; }
+  .rail i:nth-child(1) { top: 92px; }
+  .rail i:nth-child(2) { top: 208px; }
+  .rail i:nth-child(3) { top: 352px; }
+
+  #clock { transform: perspective(2200px) rotateY(-18deg) rotateX(5deg); transform-origin: 0 50%; }
+  .dark #clock { filter: brightness(0.9); }
+</style>
+</head>
+<body>
+  <div class="backdrop">
+    <i style="--x: 1180px; --y: 540px; --s: 960px"></i>
+    <i style="--x: 300px; --y: 1080px; --s: 760px"></i>
+    <i style="--x: 1540px; --y: 1000px; --s: 520px"></i>
+    <i style="--x: 760px; --y: -60px; --s: 520px"></i>
+  </div>
+
+  <div class="rail"><i></i><i></i><i></i></div>
+  <div class="text">
+    <div class="eyebrow">Agent Report</div>
+    <h1>Umlando</h1>
+    <p class="value">See <b>what your agents did</b>,<br /><b>where</b>, <b>when</b> and<br />in <b>which session</b>.</p>
+  </div>
+
+  <div class="shot" id="clock" data-shot="day" data-crop="244 290 724 540" style="left: 900px; top: 64px; width: 660px"></div>
+  <div class="shot near" id="entry" data-shot="details" data-crop="@time..@files 10 14 16 14" style="left: 1206px; top: 452px; width: 350px"></div>
+  <div class="shot near" id="list" data-shot="list" data-crop="0 44 420 828" style="left: 780px; top: 236px; width: 400px"></div>
+
+  <script src="demo/captures/marks.js"></script>
+  <script src="art.js"></script>
+</body>
+</html>

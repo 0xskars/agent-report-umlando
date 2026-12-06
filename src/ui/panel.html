@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body class="mode-panel">
+    <main class="app">
+      <header class="head">
+        <h1 class="head-title">Umlando</h1>
+        <div class="head-nav">
+          <button class="icon-btn" type="button" data-action="prev-day" aria-label="Previous day" title="Previous day (←)">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+          </button>
+          <span id="cal-host" class="cal-host"></span>
+          <button class="icon-btn" type="button" data-action="next-day" aria-label="Next day" title="Next day (→)">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
+          </button>
+        </div>
+        <button id="guide-btn" class="icon-btn" type="button" data-action="guide" aria-label="Guide" title="Guide">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M6.3 6.3a1.75 1.75 0 0 1 3.4.6c0 1.15-1.7 1.5-1.7 2.6" /><path d="M8 11.5h.01" /></svg>
+        </button>
+        <button class="icon-btn" type="button" data-action="open-journal" aria-label="Open the worklog" title="Open the worklog">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" /></svg>
+        </button>
+      </header>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <section id="list-view" class="list-view">
+        <div id="strip" class="strip" role="group" aria-label="Week"></div>
+        <div id="filters" class="filters" role="group" aria-label="Filter"></div>
+        <div id="card"></div>
+        <div id="live"></div>
+        <div id="timeline"></div>
+      </section>
+
+      <section id="details-view" class="details" aria-label="Entry" hidden>
+        <div id="d-nav" class="d-nav"></div>
+        <div id="d-body" class="d-body"></div>
+      </section>
+    </main>
+    <script type="module" src="./panel.ts"></script>
+  </body>
+</html>

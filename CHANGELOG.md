@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-06
+
+### Added
+
+- Automatic entries for agent work in Orca: one per stretch of work in a pane, continued when work resumes within 30 minutes, with commits, changed files and the run's outcome.
+- Agent reports through the `umlando` MCP server at `http://127.0.0.1:41917/mcp`: tool `report` with title, body, kind, status, next steps, labels and links.
+- Sidebar with a week strip, a day card with its summary, the agents working now, and the day's timeline, newest first; labels for project, branch, agent and kind.
+- Who did it: every entry names its agent and session (title and short id) and whether it was captured or reported; **Show only this session** filters to it.
+- Filters: **All projects ▾**, **Any time ▾** (Last hour, Morning, Afternoon, Evening, Night) and more for agent, kind and session; they stay as you change days.
+- Projects per repository: entries in a folder holding several repos are labelled with the repository they touched, from the report's `cwd` or the one repository with commits; move an entry to another project from its ⋯ menu.
+- Large view in a tab: a day clock with lanes by project (click an hour to filter, shift-click to extend), Week and Project, with a month calendar and counts by project, agent and kind.
+- Plain summaries for every day, week and project, and **Summarize**, which asks an agent for a written one through the `summary` tool.
+- Edit or delete an entry; open its terminal or resume its agent session.
+- Today's count in the status bar.
+- Settings: **Record sessions automatically** and **Summary agent**.
+- A **Guide** page behind the **?** in the sidebar's header and the large view's top bar: the basics, finding work, keys, connecting agents, good practice, and instructions to copy into AGENTS.md or CLAUDE.md. It opens once by itself on a fresh install.
+- Requests for the panels: `entries.update` (also `project`), `entries.remove`, `entry.open`, `entry.resume`, `summary.ask`, `journal.open`, `server.info`, `guide.firstRun`.

@@ -1,0 +1,102 @@
+import { assert, test } from 'orca/testing'
+import { editedFile, GAP_MS, placeOfPath, reportTarget, stepStatus, sweep, withWork, STALE_MS, type Live, type Place, type StepContext } from './capture'
+
+const T0 = new Date(2026, 11, 5, 9, 0).getTime()
+const MIN = 60_000
+const place: Place = { workspaceId: 'ws-web', workspace: 'acme-web', kind: 'worktree', project: 'acme/web', repo: 'acme/web', branch: 'fix/login', path: '/work/acme-web' }
+
+let ids = 0
+const ctx = (now: number, extra: Partial<StepContext> = {}): StepContext => ({ now, newId: () => `e${++ids}`, place, agent: 'claude', head: 'abc1234', ...extra })
+
+test('working opens an entry; waiting pauses the clock; done closes it with the outcome', () => {
+  const open = stepStatus(null, { paneKey: 'p1', state: 'working', title: '✳ Fix login', terminalId: 't1' }, ctx(T0))!
+  assert.ok(open.created)
+  assert.equal(open.entry.title, 'Fix login')
+  assert.equal(open.entry.project, 'acme/web')
+  assert.equal(open.entry.endedAt, null)
+  assert.equal(open.live.head, 'abc1234')
+
+  assert.equal(stepStatus(open, { paneKey: 'p1', state: 'working', title: '✳ Fix login' }, ctx(T0 + MIN)), null)
+
+  const waiting = stepStatus(open, { paneKey: 'p1', state: 'waiting' }, ctx(T0 + 10 * MIN))!
+  assert.equal(waiting.entry.activeMs, 10 * MIN)
+  const back = stepStatus(waiting, { paneKey: 'p1', state: 'working' }, ctx(T0 + 30 * MIN))!
+  const done = stepStatus(back, { paneKey: 'p1', state: 'done', outcome: 'success' }, ctx(T0 + 35 * MIN))!
+  assert.ok(done.ended)
+  assert.equal(done.entry.activeMs, 15 * MIN)
+  assert.equal(done.entry.endedAt, T0 + 35 * MIN)
+  assert.equal(done.entry.status, 'done')
+})
+
+test('work resuming within the gap continues the entry; after it, a new one starts', () => {
+  const open = stepStatus(null, { paneKey: 'p1', state: 'working' }, ctx(T0))!
+  const done = stepStatus(open, { paneKey: 'p1', state: 'done', outcome: 'failure' }, ctx(T0 + 5 * MIN))!
+  assert.equal(done.entry.status, 'failed')
+  const again = stepStatus(done, { paneKey: 'p1', state: 'working' }, ctx(T0 + 5 * MIN + GAP_MS))!
+  assert.ok(!again.created)
+  assert.equal(again.entry.id, open.entry.id)
+  assert.equal(again.entry.endedAt, null)
+  assert.equal(again.entry.status, null)
+  const later = stepStatus(done, { paneKey: 'p1', state: 'working' }, ctx(T0 + 6 * MIN + GAP_MS))!
+  assert.ok(later.created)
+  assert.notEqual(later.entry.id, open.entry.id)
+})
+
+test('a pane that only waits or finishes opens nothing', () => {
+  assert.equal(stepStatus(null, { paneKey: 'p', state: 'waiting' }, ctx(T0)), null)
+  assert.equal(stepStatus(null, { paneKey: 'p', state: 'done' }, ctx(T0)), null)
+})
+
+test('an agent-reported title is never replaced by the terminal title', () => {
+  const open = stepStatus(null, { paneKey: 'p1', state: 'working' }, ctx(T0))!
+  const reported = { live: open.live, entry: { ...open.entry, source: 'agent' as const, title: 'Fix login loop' } }
+  const done = stepStatus(reported, { paneKey: 'p1', state: 'done', title: 'claude - something else' }, ctx(T0 + MIN))!
+  assert.equal(done.entry.title, 'Fix login loop')
+})
+
+const live = (over: Partial<Live>): Live => ({
+  paneKey: 'p', entryId: 'e', day: '2026-12-05', workspaceId: 'ws-web', terminalId: 't', agent: 'claude',
+  workingSince: null, lastAt: T0, closedAt: null, head: null, path: '/work/acme-web', ...over
+})
+
+test('a report goes to the working span of its workspace, else an open one, else a recent one', () => {
+  const working = live({ paneKey: 'a', entryId: 'working', workingSince: T0, lastAt: T0 })
+  const waiting = live({ paneKey: 'b', entryId: 'waiting', lastAt: T0 + MIN })
+  const ended = live({ paneKey: 'c', entryId: 'ended', closedAt: T0, lastAt: T0 + 2 * MIN })
+  const other = live({ paneKey: 'd', entryId: 'other', workspaceId: 'ws-api', workingSince: T0 })
+  assert.equal(reportTarget([working, waiting, ended, other], 'ws-web', T0 + 3 * MIN)?.entryId, 'working')
+  assert.equal(reportTarget([waiting, ended], 'ws-web', T0 + 3 * MIN)?.entryId, 'waiting')
+  assert.equal(reportTarget([ended], 'ws-web', T0 + 3 * MIN)?.entryId, 'ended')
+  assert.equal(reportTarget([ended], 'ws-web', T0 + GAP_MS + MIN), null)
+  assert.equal(reportTarget([working], null, T0)?.entryId, 'working')
+  assert.equal(reportTarget([working, other], null, T0), null)
+})
+
+test('sweep keeps open and recently ended spans, and hands back quiet ones', () => {
+  const now = T0 + STALE_MS + MIN
+  const { keep, stale } = sweep([live({ paneKey: 'quiet' }), live({ paneKey: 'fresh', lastAt: now }), live({ paneKey: 'old', closedAt: T0 })], now)
+  assert.deepEqual(keep.map((l) => l.paneKey), ['fresh'])
+  assert.deepEqual(stale.map((l) => l.paneKey), ['quiet'])
+})
+
+test('edits name files relative to the workspace; other tools name none', () => {
+  assert.equal(editedFile('Edit', { file_path: '/work/acme-web/src/auth.ts' }, '/work/acme-web'), 'src/auth.ts')
+  assert.equal(editedFile('Write', { file_path: '/elsewhere/x.md' }, '/work/acme-web'), '/elsewhere/x.md')
+  assert.equal(editedFile('Bash', { command: 'rm -rf /' }, '/work/acme-web'), null)
+})
+
+test('work adds files once and newer commits first', () => {
+  const open = stepStatus(null, { paneKey: 'p1', state: 'working' }, ctx(T0))!.entry
+  const once = withWork(open, { files: ['a.ts', 'b.ts'], commits: [{ sha: 'b2', subject: 'Two' }] })
+  const twice = withWork(once, { files: ['a.ts'], commits: [{ sha: 'c3', subject: 'Three' }, { sha: 'b2', subject: 'Two' }] })
+  assert.deepEqual(twice.files, ['a.ts', 'b.ts'])
+  assert.deepEqual(twice.commits.map((c) => c.sha), ['c3', 'b2'])
+  assert.equal(withWork(twice, { files: ['a.ts'] }), twice)
+})
+
+test('a path belongs to the deepest workspace that holds it', () => {
+  const places = [{ path: '/work/acme' }, { path: '/work/acme/web/' }, { path: '/work/acme-web' }]
+  assert.equal(placeOfPath(places, '/work/acme/web/src'), places[1])
+  assert.equal(placeOfPath(places, '/work/acme-web'), places[2])
+  assert.equal(placeOfPath(places, '/work/other'), null)
+})

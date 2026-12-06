@@ -1,0 +1,177 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "umlando",
+  "name": "Agent Report Umlando",
+  "version": "0.1.0",
+  "description": "Agent report and work log for your coding agents: what each session changed, in which project, branch and hour, with a calendar, timeline, filters and summaries.",
+  "icon": "images/icon.png",
+  "author": {
+    "name": "0xskars"
+  },
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "umlando",
+        "title": "Umlando",
+        "icon": {
+          "path": "M5.25 3h1.5v18h-1.5z M3.75 6a2.25 2.25 0 1 0 4.5 0a2.25 2.25 0 1 0 -4.5 0z M3.75 12a2.25 2.25 0 1 0 4.5 0a2.25 2.25 0 1 0 -4.5 0z M3.75 18a2.25 2.25 0 1 0 4.5 0a2.25 2.25 0 1 0 -4.5 0z M10.5 5h10a1 1 0 0 1 0 2h-10a1 1 0 0 1 0-2z M10.5 11h7a1 1 0 0 1 0 2h-7a1 1 0 0 1 0-2z M10.5 17h8.5a1 1 0 0 1 0 2h-8.5a1 1 0 0 1 0-2z",
+          "mode": "fill"
+        },
+        "entry": "src/ui/panel.html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "journal",
+        "title": "Worklog",
+        "extensions": [
+          ".worklog"
+        ],
+        "filenames": [
+          "Worklog"
+        ],
+        "entry": "src/ui/journal.html"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "journal",
+        "title": "Open Worklog",
+        "extension": ".worklog"
+      }
+    ],
+    "commands": [
+      {
+        "id": "umlando.toggleSidebar",
+        "title": "Umlando: Toggle sidebar",
+        "action": "sidebar.right.toggle"
+      },
+      {
+        "id": "umlando.openJournal",
+        "title": "Umlando: Open the worklog"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "today",
+        "text": "Worklog",
+        "icon": "book",
+        "tooltip": "Umlando: today's work log",
+        "command": "umlando.toggleSidebar"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.after"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "umlando",
+        "url": "http://127.0.0.1:41917/mcp"
+      }
+    ],
+    "settings": [
+      {
+        "key": "capture.auto",
+        "title": "Record sessions automatically",
+        "description": "Open an entry whenever an agent works, with its commits and changed files. Off keeps only what agents report.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "summary.agent",
+        "title": "Summary agent",
+        "description": "The agent Summarize starts to write a summary.",
+        "type": "string",
+        "enum": [
+          "claude",
+          "codex",
+          "opencode",
+          "pi",
+          "copilot",
+          "amp"
+        ],
+        "default": "claude"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "history:read"
+    }
+  ],
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Agent Report Umlando: see what your agents did, where, when and in which session, beside its sidebar timeline, an entry's details and the day clock"
+  },
+  "screenshots": [
+    {
+      "path": "images/sessions-dark.png",
+      "alt": "Every session, accounted for: the sidebar timeline with the agents working now, and an entry's details naming its project, branch, agent and session",
+      "caption": "Every session, accounted for",
+      "theme": "dark"
+    },
+    {
+      "path": "images/sessions-light.png",
+      "alt": "Every session, accounted for: the sidebar timeline with the agents working now, and an entry's details naming its project, branch, agent and session",
+      "caption": "Every session, accounted for",
+      "theme": "light"
+    },
+    {
+      "path": "images/filters-dark.png",
+      "alt": "Filter by project and hour: the worklog's day clock filtered to acme/web from 13:00 to 17:00, the hours shaded and other projects faded",
+      "caption": "Filter by project and hour",
+      "theme": "dark"
+    },
+    {
+      "path": "images/filters-light.png",
+      "alt": "Filter by project and hour: the worklog's day clock filtered to acme/web from 13:00 to 17:00, the hours shaded and other projects faded",
+      "caption": "Filter by project and hour",
+      "theme": "light"
+    },
+    {
+      "path": "images/week-dark.png",
+      "alt": "The whole week at a glance: the worklog's Week view with seven day columns, a week digest and counts by project",
+      "caption": "The whole week at a glance",
+      "theme": "dark"
+    },
+    {
+      "path": "images/week-light.png",
+      "alt": "The whole week at a glance: the worklog's Week view with seven day columns, a week digest and counts by project",
+      "caption": "The whole week at a glance",
+      "theme": "light"
+    }
+  ]
+}

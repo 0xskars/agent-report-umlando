@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- The catalog screenshots (images/<slide>-<theme>.png): one message a slide, the same layout each time. The copy sits top left; one large crop of the
+     real UI below it runs off the bottom edge, a detail of it is lifted nearer the eye, and callouts in the right margin name what matters.
+     make.sh renders each at 1600×1000 ×1.6 (2560×1600); the hash picks the slide and theme, as in #sessions-dark. -->
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="backdrop.css" />
+<link rel="stylesheet" href="art.css" />
+<style>
+  .copy { position: absolute; left: 96px; top: 76px; width: 1000px; }
+  .copy .eyebrow { margin-bottom: 18px; }
+  .copy .headline { font-size: 68px; margin-bottom: 20px; }
+  .copy .value { font-size: 25px; line-height: 1.42; width: 860px; }
+</style>
+</head>
+<body data-slides>
+  <div class="backdrop">
+    <i style="--x: 1300px; --y: 760px; --s: 1000px"></i>
+    <i style="--x: 220px; --y: 1050px; --s: 760px"></i>
+    <i style="--x: 1560px; --y: 80px; --s: 560px"></i>
+    <i style="--x: 520px; --y: 40px; --s: 560px"></i>
+  </div>
+
+  <section data-slide="sessions">
+    <div class="copy">
+      <div class="eyebrow">Who did it</div>
+      <h1 class="headline">Every session, accounted for.</h1>
+      <p class="value">Each entry names its <b>agent</b> and <b>session</b>, its <b>project</b> and <b>branch</b>, and the files and commits it left.</p>
+    </div>
+    <div class="shot" id="list" data-shot="list" data-crop="0 333 420 539" style="left: 96px; top: 330px; width: 600px"></div>
+    <div class="shot near" id="entry" data-shot="details" data-crop="@time..@session 10 14 16 14" style="left: 540px; top: 476px; width: 740px"></div>
+    <div class="callout" data-level data-to="list:liveWhere" data-at="1 0.5 8 0" data-tone="blue" style="left: 760px">Live agents<small>Working right now</small></div>
+    <div class="callout" data-level data-to="entry:chip" data-at="1 0.5 8 0" data-tone="orange" style="left: 1330px">Where<small>Project, branch, agent, kind</small></div>
+    <div class="callout" data-level data-to="entry:sessionTitle" data-at="1 0.5 8 0" data-tone="purple" style="left: 1330px">Who did it<small>Agent and session</small></div>
+  </section>
+
+  <section data-slide="filters">
+    <div class="copy">
+      <div class="eyebrow">Filters</div>
+      <h1 class="headline">Filter by project and hour.</h1>
+      <p class="value">Pick <b>one project</b> and <b>a stretch of the day</b>. The rest of the day steps back, so the work you care about stands out.</p>
+    </div>
+    <div class="shot" id="clock" data-shot="focus" data-crop="244 540 724 380" style="left: 96px; top: 410px; width: 1144px; height: 600px"></div>
+    <div class="shot near" id="pills" data-shot="focus" data-crop="@filters 10 12" style="left: 150px; top: 318px; width: 700px"></div>
+    <div class="callout" data-level data-to="pills:filters" data-at="1 0.5 12 0" data-tone="blue" style="left: 920px">One project, a few hours</div>
+    <div class="callout" data-level data-to="clock:range" data-at="1 0.12" data-tone="orange" style="left: 1290px">The hours you picked</div>
+    <div class="callout" data-level data-to="clock:search" data-at="1 0.4" data-tone="purple" style="left: 1290px">Other projects<small>Still there, quieter</small></div>
+  </section>
+
+  <section data-slide="week">
+    <div class="copy">
+      <div class="eyebrow">Large view</div>
+      <h1 class="headline">The whole week at a glance.</h1>
+      <p class="value"><b>Seven days</b> side by side, a <b>digest</b> of what moved, and <b>counts</b> by project, agent and kind.</p>
+    </div>
+    <div class="shot" id="week" data-shot="week" data-crop="244 96 724 430" style="left: 96px; top: 330px; width: 1144px"></div>
+    <div class="shot near" id="counts" data-shot="week" data-crop="@counts 12" style="left: 60px; top: 754px; width: 340px"></div>
+    <div class="callout" data-level data-to="week:card" data-at="1 0.5" data-tone="blue" style="left: 1290px">Week digest<small>Entries, projects, hours</small></div>
+    <div class="callout" data-level data-to="week:today" data-at="1 0.1" data-tone="orange" style="left: 1290px">Today<small>As it happens</small></div>
+  </section>
+
+  <script src="demo/captures/marks.js"></script>
+  <script src="art.js"></script>
+</body>
+</html>
