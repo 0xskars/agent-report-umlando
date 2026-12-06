@@ -12,8 +12,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/hero-dark.png" />
-    <img src="images/hero-light.png" alt="See what your agents did: the Umlando sidebar in front, with callouts for filters by project and hour, live agents and who did each entry; an entry's details beside it and the worklog's day clock behind" width="960" />
+    <source media="(prefers-color-scheme: dark)" srcset="images/hero-dark.webp" />
+    <img src="images/hero-light.webp" alt="See what your agents did: the Umlando sidebar in front, with callouts for filters by project and hour, live agents and who did each entry; an entry's details beside it and the worklog's day clock behind" width="960" />
   </picture>
 </p>
 

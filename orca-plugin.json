@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "umlando",
   "name": "Agent Report Umlando",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent report and work log for your coding agents: what each session changed, in which project, branch and hour, with a calendar, timeline, filters and summaries.",
   "icon": "images/icon.png",
   "author": {
@@ -133,42 +133,42 @@
     }
   ],
   "cover": {
-    "path": "images/cover.png",
+    "path": "images/cover.webp",
     "alt": "Agent Report Umlando: see what your agents did, where, when and in which session, beside its sidebar timeline, an entry's details and the day clock"
   },
   "screenshots": [
     {
-      "path": "images/sessions-dark.png",
+      "path": "images/sessions-dark.webp",
       "alt": "Every session, accounted for: the sidebar timeline with the agents working now, and an entry's details naming its project, branch, agent and session",
       "caption": "Every session, accounted for",
       "theme": "dark"
     },
     {
-      "path": "images/sessions-light.png",
+      "path": "images/sessions-light.webp",
       "alt": "Every session, accounted for: the sidebar timeline with the agents working now, and an entry's details naming its project, branch, agent and session",
       "caption": "Every session, accounted for",
       "theme": "light"
     },
     {
-      "path": "images/filters-dark.png",
+      "path": "images/filters-dark.webp",
       "alt": "Filter by project and hour: the worklog's day clock filtered to acme/web from 13:00 to 17:00, the hours shaded and other projects faded",
       "caption": "Filter by project and hour",
       "theme": "dark"
     },
     {
-      "path": "images/filters-light.png",
+      "path": "images/filters-light.webp",
       "alt": "Filter by project and hour: the worklog's day clock filtered to acme/web from 13:00 to 17:00, the hours shaded and other projects faded",
       "caption": "Filter by project and hour",
       "theme": "light"
     },
     {
-      "path": "images/week-dark.png",
+      "path": "images/week-dark.webp",
       "alt": "The whole week at a glance: the worklog's Week view with seven day columns, a week digest and counts by project",
       "caption": "The whole week at a glance",
       "theme": "dark"
     },
     {
-      "path": "images/week-light.png",
+      "path": "images/week-light.webp",
       "alt": "The whole week at a glance: the worklog's Week view with seven day columns, a week digest and counts by project",
       "caption": "The whole week at a glance",
       "theme": "light"

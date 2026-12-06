@@ -56,7 +56,7 @@ import {
   type Scope
 } from './summary'
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.1'
 export const STATUS_ITEM = 'today'
 
 /** The large view's tab: an empty file the journal editor opens by name, kept out of git. */
