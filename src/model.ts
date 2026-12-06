@@ -333,7 +333,7 @@ const EMOJI = /[\p{Extended_Pictographic}\u{fe0f}\u{200d}]/gu
  */
 export function cleanTitle(raw: string, agent: string | null, workspace: string | null): string {
   let title = raw.replace(EMOJI, '').replace(/[\u2800-\u28ff]/gu, '').replace(LEAD, '').trim()
-  title = title.replace(/^(?:π\s*[-|:]?|(?:oc|pi|omp|claude|codex|opencode)\s*[-|:])\s*/i, '').trim()
+  title = title.replace(/^(?:π\s*[-|:]?|(?:oc|pi|omp|claude|codex|opencode)\s*[-|:])\s*/i, '').replace(LEAD, '').trim()
   title = title.replace(/^[A-Z][A-Z0-9]{1,15}:\s+/, '').trim()
   if (workspace) {
     const tail = ` - ${workspace}`

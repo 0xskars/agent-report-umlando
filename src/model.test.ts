@@ -78,6 +78,7 @@ test('terminal titles lose spinners, emoji, agent prefixes, tags and the workspa
   assert.equal(cleanTitle('π ⠋ acme-web', 'omp', 'acme-web'), '')
   assert.equal(cleanTitle('Ocean wave shader', 'claude', null), 'Ocean wave shader')
   assert.equal(cleanTitle('Fix: login loop', 'claude', null), 'Fix: login loop')
+  assert.equal(cleanTitle('⠋ π - > SEED: Build the onboarding guide - acme', 'omp', 'acme'), 'Build the onboarding guide')
 })
 
 test('session titles lose emoji, a leading prompt mark and the all-caps tag', () => {
