@@ -14,7 +14,7 @@ import {
   clockLayout,
   connectHtml,
   countsHtml,
-  dayClockHtml,
+  dayViewHtml,
   detailsBodyHtml,
   detailsNavHtml,
   emptyHtml,
@@ -317,11 +317,9 @@ export function startApp(mode: Mode): void {
     for (const el of root.querySelectorAll<HTMLElement>('[data-top]')) el.style.setProperty('--top', `${el.dataset.top}%`)
     for (const el of root.querySelectorAll<HTMLElement>('[data-height]')) el.style.setProperty('--height', `${el.dataset.height}%`)
     for (const el of root.querySelectorAll<HTMLElement>('[data-lane]')) el.style.setProperty('--lane', el.dataset.lane ?? '0')
+    for (const el of root.querySelectorAll<HTMLElement>('[data-lanes]')) el.style.setProperty('--lanes', el.dataset.lanes ?? '1')
     const clock = root.querySelector<HTMLElement>('.clock')
-    if (clock) {
-      clock.style.setProperty('--hours', clock.dataset.hours ?? '10')
-      clock.style.setProperty('--lanes', clock.dataset.lanes ?? '1')
-    }
+    if (clock) clock.style.setProperty('--hours', clock.dataset.hours ?? '10')
   }
 
   /** "More" shows only when the summary is cut. */
@@ -459,7 +457,8 @@ export function startApp(mode: Mode): void {
     } else if (v === 'day') {
       head = centerHeadHtml(esc(dayLabel(day, today)), 'day')
       card = cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), null, narrowed(f) ? 'Summary of the whole day' : null)
-      center = dayClockHtml(clockLayout(all, day, now, f), pick(shown)?.id ?? null)
+      const empty = all.length ? 'No entries match the filter.' : 'Nothing logged this day.'
+      center = dayViewHtml(all.length ? clockLayout(all, day, now, f) : null, shown, pick(shown)?.id ?? null, empty)
     } else if (v === 'week') {
       const week = weekDays(day)
       const span = `${dayLabel(week[0], today).replace(/^\S+ /, '')} – ${dayLabel(week[6], today).replace(/^\S+ /, '')}`
@@ -581,6 +580,13 @@ export function startApp(mode: Mode): void {
     allFiles = false
     render()
     animate(dBody, 0, 150)
+  }
+
+  /** A block on the day clock: selects its entry and brings its row in the rundown into view. */
+  function revealEntry(id: string): void {
+    openEntry(id)
+    const row = journal?.center.querySelector(`.rundown .entry[data-id="${CSS.escape(id)}"]`)
+    row?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' })
   }
 
   /** The Guide: the sidebar pushes it like an entry; the tab shows it in its right column. `still`: no slide, as on load. */
@@ -894,6 +900,9 @@ export function startApp(mode: Mode): void {
         break
       case 'open-entry':
         if (target.dataset.id) openEntry(target.dataset.id)
+        break
+      case 'clock-entry':
+        if (target.dataset.id) revealEntry(target.dataset.id)
         break
       case 'back':
         back()

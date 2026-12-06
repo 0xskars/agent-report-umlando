@@ -83,17 +83,32 @@ export function minuteOfDay(ms: number, day: string): number {
 
 const WORK_START = 8
 const WORK_END = 18
+/** The fewest hours the clock spans, so a short day still reads as a day. */
+const MIN_HOURS = 6
 
-/** Whole hours the clock shows: from min(8, earliest start) to max(18, latest end); work still running and today's now count up to now. */
+/** Whole hours the clock shows: the day's work with an hour of air on each side (work still running and today's now count up to now), widened evenly to six hours at least and kept within the day. With nothing to show, 8 to 18. */
 export function hourRange(spans: readonly { startedAt: number; endedAt: number | null }[], day: string, now: number): { start: number; end: number } {
-  let first = WORK_START * 60
-  let last = WORK_END * 60
+  let first = Infinity
+  let last = -Infinity
   for (const span of spans) {
     first = Math.min(first, minuteOfDay(span.startedAt, day))
     last = Math.max(last, minuteOfDay(span.endedAt ?? now, day))
   }
-  if (dayOf(now) === day) last = Math.max(last, minuteOfDay(now, day))
-  return { start: Math.floor(first / 60), end: Math.min(24, Math.ceil(last / 60)) }
+  if (dayOf(now) === day) {
+    first = Math.min(first, minuteOfDay(now, day))
+    last = Math.max(last, minuteOfDay(now, day))
+  }
+  if (first > last) return { start: WORK_START, end: WORK_END }
+  let start = Math.max(0, Math.floor(first / 60) - 1)
+  let end = Math.min(24, Math.ceil(last / 60) + 1)
+  const short = MIN_HOURS - (end - start)
+  if (short > 0) {
+    start -= Math.floor(short / 2)
+    end += Math.ceil(short / 2)
+    if (start < 0) [start, end] = [0, end - start]
+    if (end > 24) [start, end] = [start - (end - 24), 24]
+  }
+  return { start, end }
 }
 
 /** "09:30" for minutes past midnight; 1440 reads "24:00". */

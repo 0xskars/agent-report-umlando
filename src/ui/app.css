@@ -959,6 +959,50 @@ html.dark .menu-list {
   }
 }
 
+/* The Day view's rundown: the title gets two lines, chips and meta share one, then a preview of the body. */
+.timeline.is-wide .entry {
+  padding-bottom: 14px;
+}
+
+.timeline.is-wide .entry-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 0;
+}
+
+.timeline.is-wide .entry-title {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.timeline.is-wide .chips {
+  grid-column: 1;
+  max-width: 60cqi;
+  margin-right: 10px;
+}
+
+.timeline.is-wide .meta {
+  grid-column: 2;
+}
+
+.entry-preview {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 /* Session: who did it and how it was recorded. */
 .session {
   display: flex;
@@ -1982,12 +2026,51 @@ html.dark .segmented::before {
   color: var(--text);
 }
 
-/* Day clock: dashed hour lines, a lane per project, blocks from start to end. */
+/* Day: the day clock as a slim minimap beside the rundown. */
+
+.day {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.day.is-bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Stays in sight while the rundown scrolls; a long day scrolls on its own. */
+.day-clock {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.rundown {
+  min-width: 0;
+  padding-top: 6px;
+}
+
+/* A narrow centre keeps the rundown; the time pill still filters by hour. */
+@container (max-width: 440px) {
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .day-clock {
+    display: none;
+  }
+}
+
+/* Day clock: dashed hour lines, blocks from start to end, side by side where they overlap. */
 
 .clock {
   position: relative;
-  height: calc(var(--hours, 10) * 52px);
-  margin: 10px 0 18px;
+  height: calc(var(--hours, 10) * 44px);
+  margin: 10px 0 14px;
 }
 
 .clock-hour {
@@ -2038,27 +2121,25 @@ button.clock-h:hover {
 .clock-blocks {
   position: absolute;
   top: 0;
-  right: 0;
+  right: 3px;
   bottom: 0;
-  left: 40px;
+  left: 26px;
 }
 
+/* Height and width leave a hairline, so blocks that touch stay apart. */
 .block {
   position: absolute;
   top: var(--top);
   left: calc(var(--lane) * 100% / var(--lanes));
-  container: block / size;
+  container: block / inline-size;
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  width: calc(100% / var(--lanes) - 8px);
-  height: var(--height);
-  min-height: 24px;
-  padding: 4px 8px;
+  width: calc(100% / var(--lanes) - 2px);
+  height: calc(var(--height) - 2px);
+  padding: 2px 6px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
-  border-radius: 8px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--c) 13%, var(--bg));
   text-align: left;
   transition:
@@ -2092,30 +2173,20 @@ button.clock-h:hover {
   opacity: 0.7;
 }
 
-/* The title on one line; the project and agent under it once the block is tall enough. */
+/* The title on one line, once the block is wide enough to say something. */
 .block-title {
   max-width: 100%;
   overflow: hidden;
   color: color-mix(in srgb, var(--c) 40%, var(--text));
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.block-name {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-2);
   font-size: 11px;
+  font-weight: 600;
   line-height: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-@container block (max-height: 38px) {
-  .block-name {
+@container block (max-width: 56px) {
+  .block-title {
     display: none;
   }
 }
@@ -2124,7 +2195,7 @@ button.clock-h:hover {
   position: absolute;
   top: var(--top);
   right: 0;
-  left: 36px;
+  left: 22px;
   z-index: 2;
   border-top: 1.5px solid var(--accent);
   pointer-events: none;
@@ -2139,14 +2210,6 @@ button.clock-h:hover {
   border-radius: 999px;
   background: var(--accent);
   content: '';
-}
-
-.clock-now span {
-  position: absolute;
-  right: 0;
-  bottom: 1px;
-  color: var(--accent);
-  font-size: 11px;
 }
 
 /* Week: seven columns of compact rows. */

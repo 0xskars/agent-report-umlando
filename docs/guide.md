@@ -97,7 +97,7 @@ To fix a label, choose **Move to project** from the entry's ⋯ menu.
 
 The expand button in the panel's header (or **Umlando: Open the worklog**) opens Umlando in a tab of the focused workspace. A month calendar sits beside counts by project, agent and kind, and there are three views:
 
-- **Day**: a day clock with a lane per project, and the day's timeline with its summary. Click an hour to filter to it.
+- **Day**: the day's rundown, as in the panel but wider, with a line or two of each entry's notes; click an entry for its details. Beside it, a slim day clock spans the hours the day's work covers: overlapping entries sit side by side, coloured by project, and short ones stay easy to click. Click a block to jump to its entry, or an hour to filter to it (Shift-click extends).
 - **Week**: Monday to Sunday, day by day.
 - **Project**: one project's last 14 days.
 

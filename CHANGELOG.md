@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Large view: **Day** reads as the panel's rundown, wider, with a line or two of each entry's notes, beside a slim day clock. The clock spans only the hours the day's work covers, puts overlapping entries side by side, keeps short ones easy to click and shows a block's whole title on hover; clicking a block scrolls the rundown to its entry.
+
 ## [0.1.1] - 2026-12-06
 
 ### Changed

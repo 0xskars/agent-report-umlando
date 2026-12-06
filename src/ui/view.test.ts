@@ -8,10 +8,12 @@ import {
   connectHtml,
   countsHtml,
   dayClockHtml,
+  dayViewHtml,
   detailsBodyHtml,
   entryMenuItems,
   entryRowHtml,
   filterBarHtml,
+  MIN_BLOCK_MINUTES,
   moreItems,
   presetRange,
   projectItems,
@@ -95,6 +97,18 @@ test('the timeline lists newest first', () => {
     ['c', 'b', 'a']
   )
   assert.match(html, /class="entry is-selected" data-id="b"/)
+  assert.ok(!html.includes('entry-preview'), 'the sidebar shows no preview')
+})
+
+test('the Day view: the same rundown, wide, with a plain-text preview of the body; the clock beside it', () => {
+  const noted = { ...fix, body: '## Why\nThe **cached** redirect won over the [session](https://x.dev) <cookie>.' }
+  const layout = clockLayout([noted], '2026-12-05', at(18))
+  const html = dayViewHtml(layout, [noted], 'fix', 'Nothing logged this day.')
+  assert.match(html, /^<div class="day"><div class="day-clock"><div class="clock"/)
+  assert.match(html, /<div class="rundown"><ol class="timeline is-wide"><li class="entry is-selected" data-id="fix">/)
+  assert.match(html, /<span class="entry-preview">Why The cached redirect won over the session &#60;cookie&#62;\.<\/span><\/button>/)
+  assert.ok(!entryRowHtml(fix, false, true).includes('entry-preview'), 'no body, no preview')
+  assert.equal(dayViewHtml(null, [], null, 'Nothing logged this day.'), '<div class="day is-bare"><div class="rundown"><p class="empty">Nothing logged this day.</p></div></div>')
 })
 
 const V = { editingTitle: false, allFiles: false, sessionOnly: false }
@@ -150,34 +164,45 @@ test('the ⋯ menu: Kind and Status lists tick the current value; Move to projec
   assert.deepEqual(entryMenuItems(fix, 'confirm').items.map((i) => i.value), ['delete-confirm', 'delete-cancel'])
 })
 
-test('day clock: blocks from start to end (or now), one lane per project in order of first start', () => {
+test('day clock: blocks from start to end (or now), side by side only where they overlap', () => {
   const web = entry('web', at(9, 30), { endedAt: at(11, 30), project: 'acme/web' })
   const api = entry('api', at(10), { endedAt: at(14), project: 'acme/api' })
-  const web2 = entry('web2', at(14), { endedAt: at(16, 30), project: 'acme/web' })
+  const web2 = entry('web2', at(14), { endedAt: at(16), project: 'acme/web' })
   const docs = entry('docs', at(15), { endedAt: null, project: 'acme/docs' })
-  const layout = clockLayout([docs, web2, api, web], '2026-12-05', at(17, 40))
+  const layout = clockLayout([docs, web2, api, web], '2026-12-05', at(16, 40))
   assert.equal(layout.start, 8)
   assert.equal(layout.end, 18)
-  assert.equal(layout.lanes, 3)
   const byId = Object.fromEntries(layout.blocks.map((b) => [b.id, b]))
-  assert.deepEqual([byId.web.lane, byId.api.lane, byId.web2.lane, byId.docs.lane], [0, 1, 0, 2])
+  assert.deepEqual(layout.blocks.map((b) => b.id), ['web', 'api', 'web2', 'docs'], 'in order of start')
+  assert.deepEqual(
+    layout.blocks.map((b) => [b.lane, b.lanes]),
+    [
+      [0, 2],
+      [1, 2],
+      [0, 2],
+      [1, 2]
+    ],
+    'api ends as web2 starts: touching is not overlapping'
+  )
   assert.equal(byId.web.top, 15, '9:30 is 1.5 of 10 hours down')
   assert.equal(byId.web.height, 20)
   assert.equal(byId.api.top, 20)
   assert.equal(byId.api.height, 40)
   assert.equal(byId.docs.running, true)
-  assert.equal(byId.docs.height, pct((160 / 600) * 100), 'running work reaches now')
+  assert.equal(byId.docs.height, pct((100 / 600) * 100), 'running work reaches now')
+  assert.equal(byId.docs.time, '15:00–now')
   assert.equal(byId.web.label, 'web')
-  assert.equal(layout.now, pct((580 / 600) * 100))
+  assert.equal(layout.now, pct((520 / 600) * 100))
   const html = dayClockHtml(layout, 'api')
-  assert.match(html, /<div class="clock" data-hours="10" data-lanes="3">/)
-  assert.match(html, /class="block is-selected"[^>]*data-id="api"[^>]*data-top="20" data-height="40" data-lane="1"/)
+  assert.match(html, /<div class="clock" data-hours="10">/)
+  assert.match(html, /class="block is-selected" type="button" data-action="clock-entry" data-id="api"[^>]*data-top="20" data-height="40" data-lane="1" data-lanes="2"/)
+  assert.match(html, /data-id="web"[^>]*title="Entry web\n09:30–11:30 · web"/, 'hovering shows the whole title')
   assert.match(html, /class="block is-running"[^>]*data-id="docs"/)
   assert.equal([...html.matchAll(/class="clock-hour"/g)].length, 11)
-  assert.match(html, /class="clock-now" data-top="96.67"/)
+  assert.match(html, /class="clock-now" data-top="86.67"/)
   assert.equal(clockLayout([web], '2026-12-04', at(17)).now, null, 'no now line on another day')
 
-  const filtered = clockLayout([docs, web2, api, web], '2026-12-05', at(17, 40), { ...NO_FILTER, project: 'acme/web', time: { from: 600, to: 720 } })
+  const filtered = clockLayout([docs, web2, api, web], '2026-12-05', at(16, 40), { ...NO_FILTER, project: 'acme/web', time: { from: 600, to: 720 } })
   assert.deepEqual(
     filtered.blocks.map((b) => [b.id, b.faded]),
     [
@@ -194,6 +219,28 @@ test('day clock: blocks from start to end (or now), one lane per project in orde
   assert.match(shaded, /class="clock-h is-on" type="button" data-action="hour" data-hour="10"/)
   assert.match(shaded, /class="clock-h" type="button" data-action="hour" data-hour="12"/)
   assert.match(shaded, /class="block is-faded"[^>]*data-id="api"/)
+})
+
+test('day clock: short entries draw tall enough to click, and lanes follow what they then overlap, whatever the project', () => {
+  const tomorrow = new Date(2026, 11, 6, 9).getTime()
+  const long = entry('long', at(9), { endedAt: at(12), project: 'acme/web' })
+  const quick = entry('quick', at(10), { endedAt: at(10, 5), project: 'acme/web' })
+  const near = entry('near', at(10, 20), { endedAt: at(10, 25), project: 'acme/api' })
+  const alone = entry('alone', at(13), { endedAt: at(13, 5), project: 'acme/web' })
+  const layout = clockLayout([alone, near, quick, long], '2026-12-05', tomorrow)
+  assert.deepEqual([layout.start, layout.end], [8, 15])
+  const byId = Object.fromEntries(layout.blocks.map((b) => [b.id, b]))
+  assert.equal(byId.quick.height, pct((MIN_BLOCK_MINUTES / 420) * 100), 'five minutes draw as the minimum')
+  assert.equal(byId.alone.height, byId.quick.height)
+  assert.deepEqual([byId.long.lane, byId.quick.lane, byId.near.lane], [0, 1, 2], 'one project, at once: side by side')
+  assert.deepEqual([byId.long.lanes, byId.quick.lanes, byId.near.lanes], [3, 3, 3], 'near starts after quick ends, but quick has grown over it')
+  assert.deepEqual([byId.alone.lane, byId.alone.lanes], [0, 1], 'a lone block takes the whole width')
+
+  const late = clockLayout([entry('late', at(23, 50), { endedAt: at(23, 55) })], '2026-12-05', tomorrow)
+  assert.deepEqual([late.start, late.end], [18, 24])
+  const block = late.blocks[0]!
+  assert.equal(pct(block.top + block.height), 100, 'a short block at the end of the day grows up, not out of the clock')
+  assert.equal(block.time, '23:50–23:55')
 })
 
 const pct = (n: number): number => Math.round(n * 100) / 100

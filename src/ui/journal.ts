@@ -1,4 +1,4 @@
-// The worklog tab: calendar, day clock, week and projects. Its file stays empty; entries live in plugin storage.
+// The worklog tab: calendar, the day's rundown and clock, week and projects. Its file stays empty; entries live in plugin storage.
 import { startApp } from './app'
 
 startApp('journal')

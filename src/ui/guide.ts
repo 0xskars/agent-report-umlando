@@ -47,7 +47,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
       'Pick a day in the week strip, or click the date in the header for a calendar.',
       '**All projects** keeps one project. **Any time** keeps Last hour, This hour, or a part of the day: Morning, Afternoon, Evening or Night. {dots} keeps one agent, kind or session.',
       'In an entry’s details, **Show only this session** keeps that session’s work.',
-      '{expand} opens the large view in a tab: **Day**, **Week** and **Project**.',
+      '{expand} opens the large view in a tab: **Day**, **Week** and **Project**. **Day** shows the day’s rundown beside a slim day clock; click a block to jump to its entry.',
       'On the day clock, click an hour to keep only that hour; Shift-click another to extend the range.'
     ]
   },

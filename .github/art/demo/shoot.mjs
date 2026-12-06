@@ -11,7 +11,7 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../../..')
 const THEMES = ['dark', 'light']
-/** The worklog tab, tall enough for the whole day clock. */
+/** The worklog tab, tall enough for the day's rundown and its clock. */
 const JOURNAL = [1280, 1040]
 /** A sidebar panel. */
 const TALL = [420, 872]
@@ -67,6 +67,8 @@ const JOURNAL_MARKS = {
   /** With the project filter on, today's docs work steps back: the guide, and the search still running. */
   docs: '#j-center .block[data-id="e4"]',
   search: '#j-center .block[data-id="e7"]',
+  rundown: '#j-center .rundown',
+  row: '#j-center .rundown .entry',
   week: '#j-center .week',
   today: '#j-center .week-col.is-today',
   side: '.j-side',

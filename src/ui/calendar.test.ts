@@ -52,14 +52,28 @@ test('labels: weekday, date and month; the year only when it differs', () => {
   assert.equal(clockTime(1440), '24:00', 'the end of the day reads as 24:00')
 })
 
-test('hour range: 8 to 18 at least, widened to the earliest start and latest end', () => {
+test('hour range: the day’s work with an hour of air each side, six hours at least, within the day', () => {
   const later = at(9, 12)
-  assert.deepEqual(hourRange([], '2026-12-05', later), { start: 8, end: 18 })
-  assert.deepEqual(hourRange([{ startedAt: at(5, 6, 30), endedAt: at(5, 9) }], '2026-12-05', later), { start: 6, end: 18 })
-  assert.deepEqual(hourRange([{ startedAt: at(5, 10), endedAt: at(5, 20, 10) }], '2026-12-05', later), { start: 8, end: 21 })
-  assert.deepEqual(hourRange([{ startedAt: at(5, 10), endedAt: at(6, 1) }], '2026-12-05', later), { start: 8, end: 24 }, 'past midnight runs to the end of the day')
-  assert.deepEqual(hourRange([], '2026-12-05', at(5, 19, 20)), { start: 8, end: 20 }, 'today reaches now')
-  assert.deepEqual(hourRange([{ startedAt: at(5, 9), endedAt: null }], '2026-12-05', at(5, 18, 40)), { start: 8, end: 19 }, 'running work reaches now')
+  assert.deepEqual(hourRange([], '2026-12-05', later), { start: 8, end: 18 }, 'nothing logged: the working day')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 9), endedAt: at(5, 10) }], '2026-12-05', later), { start: 7, end: 13 }, 'one hour widens evenly to six')
+  assert.deepEqual(
+    hourRange(
+      [
+        { startedAt: at(5, 6, 30), endedAt: at(5, 9) },
+        { startedAt: at(5, 10), endedAt: at(5, 20, 10) }
+      ],
+      '2026-12-05',
+      later
+    ),
+    { start: 5, end: 22 },
+    'cropped to the work, not a fixed day'
+  )
+  assert.deepEqual(hourRange([{ startedAt: at(5, 13), endedAt: at(5, 17) }], '2026-12-05', later), { start: 12, end: 18 }, 'whole hours stay whole')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 10), endedAt: at(6, 1) }], '2026-12-05', later), { start: 9, end: 24 }, 'past midnight runs to the end of the day')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 0, 20), endedAt: at(5, 1) }], '2026-12-05', later), { start: 0, end: 6 }, 'kept from before midnight')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 22), endedAt: at(5, 23, 30) }], '2026-12-05', later), { start: 18, end: 24 }, 'kept from after midnight')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 9), endedAt: at(5, 10) }], '2026-12-05', at(5, 15, 20)), { start: 8, end: 17 }, 'today reaches now')
+  assert.deepEqual(hourRange([{ startedAt: at(5, 9), endedAt: null }], '2026-12-05', at(5, 18, 40)), { start: 8, end: 20 }, 'running work reaches now')
   assert.equal(minuteOfDay(at(4, 23), '2026-12-05'), 0)
   assert.equal(minuteOfDay(at(5, 13, 15), '2026-12-05'), 795)
 })

@@ -180,3 +180,18 @@ export function renderMarkdown(markdown: string): string {
   closeBlocks()
   return out.join('')
 }
+
+/** Markdown as one line of plain text, for previews: fences, rules and table rules go; heading, quote and list marks, link targets and inline marks drop. */
+export function plainText(markdown: string): string {
+  return markdown
+    .split('\n')
+    .filter((line) => !/^\s*(```|~~~)/.test(line) && !TABLE_RULE.test(line) && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(line))
+    .map((line) => line.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/, '').replace(/\|/g, ' '))
+    .join(' ')
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|~~)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])(\*|__?)([^*_\s][^*_]*?)\2(?=[\s).,!?:;]|$)/g, '$1$3')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

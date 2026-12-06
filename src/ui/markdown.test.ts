@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { inline, renderMarkdown, shortUrl } from './markdown'
+import { inline, plainText, renderMarkdown, shortUrl } from './markdown'
 
 test('headings, lists, quotes, rules and paragraphs', () => {
   const html = renderMarkdown('## Title\ntext\nmore\n\n- a\n- b\n1. c\n> quote\n---')
@@ -48,4 +48,10 @@ test('code blocks are escaped; a fence nested in a list item stays in the list',
 
 test('quotes join across lines; deep headings cap at h3; trailing hashes and ___ rules', () => {
   assert.equal(renderMarkdown('> one\n> two\n\n#### Deep ##\n___'), '<blockquote>one<br>two</blockquote><p class="md-h md-h3">Deep</p><hr>')
+})
+
+test('plain text for previews: marks, link targets, bullets, fences and table rules drop; words stay', () => {
+  assert.equal(plainText('## Why\n- [x] **done** and *this*\n> quoted `code`\n\n```ts\nconst a = 1\n```\n| a | b |\n|---|---|\n---\n1. See [the PR](https://x.dev/7)'), 'Why done and this quoted code const a = 1 a b See the PR')
+  assert.equal(plainText('snake_case_name and 2*3*4'), 'snake_case_name and 2*3*4')
+  assert.equal(plainText(''), '')
 })

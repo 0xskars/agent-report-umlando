@@ -3,7 +3,7 @@ import { colorSlot, KINDS, matches, NO_FILTER, STATUSES, type Entry, type Filter
 import { digestLine, duration, NO_PROJECT, type Digest, type ProjectDigest, type Summary } from '../summary'
 import { clockTime, dayLabel, hourRange, minuteOfDay, monthGrid, monthTitle, timeOf, type StripDay } from './calendar'
 import { esc } from './html'
-import { renderMarkdown, shortUrl } from './markdown'
+import { plainText, renderMarkdown, shortUrl } from './markdown'
 
 export type Mode = 'panel' | 'journal'
 
@@ -117,16 +117,24 @@ export function chipsHtml(entry: Entry, full = false): string {
 
 const newestFirst = (entries: readonly Entry[]): Entry[] => [...entries].sort((a, b) => b.startedAt - a.startedAt)
 
-/** One timeline entry: time, a dot in its project's colour on the rail, title, chips and a quiet meta line. */
-export function entryRowHtml(entry: Entry, selected: boolean): string {
-  const running = entry.endedAt === null
-  return `<li class="entry${running ? ' is-running' : ''}${selected ? ' is-selected' : ''}" data-id="${esc(entry.id)}"><time class="entry-time">${timeOf(entry.startedAt)}</time><span class="entry-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span><button class="entry-main" type="button" data-action="open-entry" data-id="${esc(entry.id)}"><span class="entry-title">${esc(entry.title)}</span>${chipsHtml(entry)}${metaHtml(entry)}</button></li>`
+const PREVIEW_MAX = 280
+
+/** The body as plain text, cut short; the row clamps it to two lines. */
+function previewHtml(body: string): string {
+  const text = plainText(body.slice(0, PREVIEW_MAX * 2))
+  return text ? `<span class="entry-preview">${esc(text.slice(0, PREVIEW_MAX))}</span>` : ''
 }
 
-/** Newest first. */
-export const timelineHtml = (entries: readonly Entry[], selectedId: string | null): string =>
-  `<ol class="timeline">${newestFirst(entries)
-    .map((e) => entryRowHtml(e, e.id === selectedId))
+/** One timeline entry: time, a dot in its project's colour on the rail, title, chips and a quiet meta line; `wide` (the Day view) adds a preview of the body. */
+export function entryRowHtml(entry: Entry, selected: boolean, wide = false): string {
+  const running = entry.endedAt === null
+  return `<li class="entry${running ? ' is-running' : ''}${selected ? ' is-selected' : ''}" data-id="${esc(entry.id)}"><time class="entry-time">${timeOf(entry.startedAt)}</time><span class="entry-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span><button class="entry-main" type="button" data-action="open-entry" data-id="${esc(entry.id)}"><span class="entry-title">${esc(entry.title)}</span>${chipsHtml(entry)}${metaHtml(entry)}${wide ? previewHtml(entry.body) : ''}</button></li>`
+}
+
+/** Newest first; `wide`: the Day view's rundown. */
+export const timelineHtml = (entries: readonly Entry[], selectedId: string | null, wide = false): string =>
+  `<ol class="timeline${wide ? ' is-wide' : ''}">${newestFirst(entries)
+    .map((e) => entryRowHtml(e, e.id === selectedId, wide))
     .join('')}</ol>`
 
 /** A compact row for the week's columns: dot and time, then the title on up to three lines. */
@@ -506,36 +514,62 @@ export function askHtml(scope: View, asking: string | null, disabled: boolean): 
 export const centerHeadHtml = (title: string, step: string): string =>
   `<div class="j-title"><h2>${title}</h2><span class="j-nav"><button class="icon-btn" type="button" data-action="prev-day" aria-label="Previous ${step}" title="Previous ${step} (←)">${PREV_ICON}</button><button class="text-btn" type="button" data-action="today" title="Today (T)">Today</button><button class="icon-btn" type="button" data-action="next-day" aria-label="Next ${step}" title="Next ${step} (→)">${NEXT_ICON}</button></span></div>`
 
-/** `faded`: outside the filter, shown but quiet. */
-export type ClockBlock = { id: string; label: string; title: string; slot: number; lane: number; top: number; height: number; running: boolean; faded: boolean }
+/** `faded`: outside the filter, shown but quiet; `lane` of `lanes`: its place among the blocks it overlaps; `time`: "09:30–11:00", or "15:00–now". */
+export type ClockBlock = { id: string; label: string; title: string; time: string; slot: number; lane: number; lanes: number; top: number; height: number; running: boolean; faded: boolean }
 /** `range`: the filtered hours shaded on the clock, in % like the blocks. */
-export type ClockLayout = { start: number; end: number; lanes: number; blocks: ClockBlock[]; now: number | null; range: { top: number; height: number; from: number; to: number } | null }
+export type ClockLayout = { start: number; end: number; blocks: ClockBlock[]; now: number | null; range: { top: number; height: number; from: number; to: number } | null }
 
 const pct = (n: number): number => Math.round(n * 100) / 100
 
-/** Where each block sits on the day's clock: top and height in % of its hours, and one lane per project in order of first start. Every entry shows; those outside `filter` fade. */
+/** The shortest a block draws, in minutes: 22px at 44px an hour, so a 5-minute entry is still easy to click. */
+export const MIN_BLOCK_MINUTES = 30
+
+type Laned = { from: number; to: number; lane: number; lanes: number }
+
+/** Interval partitioning, greedy by start: each span takes the first lane free by its start (spans that only touch share one); `lanes`: how many its cluster of overlapping spans uses, so a lone span takes the whole width. */
+function assignLanes(spans: readonly Laned[]): void {
+  const clusters: { ends: number[]; members: Laned[] }[] = []
+  let clusterEnd = -Infinity
+  for (const s of [...spans].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    if (s.from >= clusterEnd) clusters.push({ ends: [], members: [] })
+    const cluster = clusters[clusters.length - 1]!
+    const free = cluster.ends.findIndex((end) => end <= s.from)
+    s.lane = free < 0 ? cluster.ends.length : free
+    cluster.ends[s.lane] = s.to
+    cluster.members.push(s)
+    clusterEnd = Math.max(clusterEnd, s.to)
+  }
+  for (const { ends, members } of clusters) for (const s of members) s.lanes = ends.length
+}
+
+/** Where each block sits on the day's clock: top and height in % of its hours, at least MIN_BLOCK_MINUTES tall, side by side where blocks overlap. Every entry shows; those outside `filter` fade. */
 export function clockLayout(entries: readonly Entry[], day: string, now: number, filter: Filter = NO_FILTER): ClockLayout {
   const { start, end } = hourRange(entries, day, now)
   const span = (end - start) * 60
   const at = (minute: number): number => pct(((minute - start * 60) / span) * 100)
-  const sorted = [...entries].sort((a, b) => a.startedAt - b.startedAt)
-  const lanes: string[] = []
-  for (const e of sorted) if (!lanes.includes(e.project ?? NO_PROJECT)) lanes.push(e.project ?? NO_PROJECT)
-  const blocks = sorted.map((e) => {
+  const spans = entries.map((e) => {
     const from = minuteOfDay(e.startedAt, day)
     const to = Math.max(from, minuteOfDay(e.endedAt ?? now, day))
-    return {
+    // A short block grows down, or up when the clock ends first.
+    const top = to - from < MIN_BLOCK_MINUTES ? Math.min(from, end * 60 - MIN_BLOCK_MINUTES) : from
+    return { e, time: `${clockTime(from)}–${e.endedAt === null ? 'now' : clockTime(to)}`, from: top, to: Math.max(to, top + MIN_BLOCK_MINUTES), lane: 0, lanes: 1 }
+  })
+  assignLanes(spans)
+  const blocks = spans
+    .sort((a, b) => a.e.startedAt - b.e.startedAt)
+    .map(({ e, time, from, to, lane, lanes }) => ({
       id: e.id,
       label: [e.project ? (e.project.split('/').pop() ?? e.project) : null, e.agent].filter(Boolean).join(' · ') || 'work',
       title: e.title,
+      time,
       slot: slotOf(e.project),
-      lane: lanes.indexOf(e.project ?? NO_PROJECT),
+      lane,
+      lanes,
       top: at(from),
       height: pct(at(to) - at(from)),
       running: e.endedAt === null,
       faded: !matches(e, filter, now)
-    }
-  })
+    }))
   // Now shows on its own day, once the clock has begun.
   const minute = minuteOfDay(now, day)
   const shown = minute > 0 && minute < 1440 && minute >= start * 60
@@ -543,10 +577,10 @@ export function clockLayout(entries: readonly Entry[], day: string, now: number,
   const from = time ? Math.max(time.from, start * 60) : 0
   const to = time ? Math.min(time.to, end * 60) : 0
   const range = time && to > from ? { top: at(from), height: pct(at(to) - at(from)), from: time.from, to: time.to } : null
-  return { start, end, lanes: Math.max(1, lanes.length), blocks, now: shown ? at(minute) : null, range }
+  return { start, end, blocks, now: shown ? at(minute) : null, range }
 }
 
-/** The day clock; an hour's label filters to that hour (Shift extends the range). app.ts turns each `data-top`, `data-height` and `data-lane` into position. */
+/** The day clock; an hour's label filters to that hour (Shift extends the range), a block selects its entry. Hovering a block shows its whole title. app.ts turns each `data-top`, `data-height`, `data-lane` and `data-lanes` into position. */
 export function dayClockHtml(layout: ClockLayout, selectedId: string | null): string {
   const hours: string[] = []
   for (let h = layout.start; h <= layout.end; h++) {
@@ -561,10 +595,17 @@ export function dayClockHtml(layout: ClockLayout, selectedId: string | null): st
   const range = layout.range ? `<div class="clock-range" data-top="${layout.range.top}" data-height="${layout.range.height}" aria-hidden="true"></div>` : ''
   const blocks = layout.blocks.map(
     (b) =>
-      `<button class="block${b.running ? ' is-running' : ''}${b.id === selectedId ? ' is-selected' : ''}${b.faded ? ' is-faded' : ''}" type="button" data-action="open-entry" data-id="${esc(b.id)}" data-slot="${b.slot}" data-top="${b.top}" data-height="${b.height}" data-lane="${b.lane}" title="${esc(`${b.title} · ${b.label}`)}"><span class="block-title">${esc(b.title)}</span><span class="block-name">${esc(b.label)}</span></button>`
+      `<button class="block${b.running ? ' is-running' : ''}${b.id === selectedId ? ' is-selected' : ''}${b.faded ? ' is-faded' : ''}" type="button" data-action="clock-entry" data-id="${esc(b.id)}" data-slot="${b.slot}" data-top="${b.top}" data-height="${b.height}" data-lane="${b.lane}" data-lanes="${b.lanes}" aria-label="${esc(`${b.title}, ${b.time}`)}" title="${esc(`${b.title}\n${b.time} · ${b.label}`)}"><span class="block-title">${esc(b.title)}</span></button>`
   )
-  const now = layout.now === null ? '' : `<div class="clock-now" data-top="${layout.now}" aria-hidden="true"><span>now</span></div>`
-  return `<div class="clock" data-hours="${layout.end - layout.start}" data-lanes="${layout.lanes}"><div class="clock-grid">${hours.join('')}</div><div class="clock-blocks">${range}${blocks.join('')}</div>${now}</div>`
+  const now = layout.now === null ? '' : `<div class="clock-now" data-top="${layout.now}" aria-hidden="true"></div>`
+  return `<div class="clock" data-hours="${layout.end - layout.start}"><div class="clock-grid">${hours.join('')}</div><div class="clock-blocks">${range}${blocks.join('')}</div>${now}</div>`
+}
+
+/** The Day view: the day clock as a slim minimap beside the rundown, which is the sidebar's timeline with a preview of each body. `layout`: null on a day with nothing logged; `empty`: what the rundown says when nothing shows. */
+export function dayViewHtml(layout: ClockLayout | null, shown: readonly Entry[], selectedId: string | null, empty: string): string {
+  const clock = layout ? `<div class="day-clock">${dayClockHtml(layout, selectedId)}</div>` : ''
+  const rundown = shown.length ? timelineHtml(shown, selectedId, true) : emptyHtml(empty)
+  return `<div class="day${layout ? '' : ' is-bare'}">${clock}<div class="rundown">${rundown}</div></div>`
 }
 
 /** Seven columns, Monday to Sunday; a column's head opens that day. */
