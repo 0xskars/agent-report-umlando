@@ -500,15 +500,31 @@ export function countsHtml(facets: Facets, filter: Filter): string {
 export const VIEWS = ['day', 'days', 'project'] as const
 export type View = (typeof VIEWS)[number]
 
-/** View preferences; the tab keeps its own filter, view and span of days. Its project view shows the filter's project. */
-export type Ui = { filter: Filter; journal: { view: View; span: Span; filter: Filter } }
+export type Appearance = 'light' | 'auto'
 
-/** Stored view state, read safely: the former Week view opens as Days, and a missing span shows 3 days. */
+/** View preferences; the tab keeps its own filter, view and span of days. Its project view shows the filter's project. `appearance`: light, or Orca's theme; shared by both. */
+export type Ui = { filter: Filter; appearance: Appearance; journal: { view: View; span: Span; filter: Filter } }
+
+/** Stored view state, read safely: the former Week view opens as Days, a missing span shows 3 days, and a missing appearance is light. */
 export function parseUi(value: unknown): Ui {
   const r = record(value)
   const j = record(r.journal)
   const view: View = j.view === 'days' || j.view === 'week' ? 'days' : j.view === 'project' ? 'project' : 'day'
-  return { filter: parseFilter(r.filter), journal: { view, span: isSpan(j.span) ? j.span : 3, filter: parseFilter(j.filter) } }
+  return {
+    filter: parseFilter(r.filter),
+    appearance: r.appearance === 'auto' ? 'auto' : 'light',
+    journal: { view, span: isSpan(j.span) ? j.span : 3, filter: parseFilter(j.filter) }
+  }
+}
+
+export const LIGHT_ICON = icon('<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/>')
+export const AUTO_ICON = icon('<path d="M13.5 9.6A5.5 5.5 0 0 1 6.4 2.5a5.5 5.5 0 1 0 7.1 7.1z"/>')
+
+/** The header's theme toggle: pressed while it matches Orca's theme; the tooltip names what a click does. */
+export function themeButtonHtml(appearance: Appearance): string {
+  const auto = appearance === 'auto'
+  const hint = auto ? 'Always light' : 'Match Orca theme'
+  return `<button class="icon-btn theme-btn" type="button" data-action="theme" aria-label="Match Orca theme" aria-pressed="${auto}" title="${hint}">${auto ? AUTO_ICON : LIGHT_ICON}</button>`
 }
 
 type Segment = { value: string; label: string; title?: string }

@@ -75,6 +75,8 @@ Click an entry for its details: the body, the **Session** section, files, commit
 
 The status bar shows today's count; a click toggles the sidebar.
 
+Umlando stays light, even in Orca's dark theme. The sun beside **?** in the header (or in the large view's top bar) switches it to match Orca's theme; the moon makes it light again. The panel and the large view share the choice.
+
 ## Filters
 
 - **All projects ▾**: one project, or all of them.

@@ -217,7 +217,8 @@ const storage: Record<string, unknown> = {
   [SERVER_KEY]: { url: 'http://127.0.0.1:41917/mcp', listening: true, error: null },
   projects: Object.fromEntries(['acme/web', 'acme/api', 'acme/docs'].map((p, i) => [p, now - i * 60 * min])),
   [summaryKey('day', summaryName('day', today))]: { scope: 'day', name: summaryName('day', today), text: summary, at: now - 20 * min, agent: 'claude' },
-  ui: seed.ui ?? null
+  // Dark shots match Orca's dark theme; light ones stay light.
+  ui: { ...seed.ui, appearance: seed.theme === 'dark' ? 'auto' : 'light' }
 }
 for (const [day, list] of byDay) storage[dayKey(day)] = list
 const settings: Record<string, unknown> = { 'capture.auto': true, 'summary.agent': 'claude' }

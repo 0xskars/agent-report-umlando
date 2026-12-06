@@ -1,7 +1,7 @@
 // The Guide page: how Umlando works, in short sections, and instructions to hand an agent.
 import { esc } from './html'
 import { inline } from './markdown'
-import { copyButtonHtml, DOTS_ICON, EXPAND_ICON, MCP_URL, PREV_ICON, serverHtml, urlRowHtml, type Copied, type Mode, type ServerInfo } from './view'
+import { AUTO_ICON, copyButtonHtml, DOTS_ICON, EXPAND_ICON, LIGHT_ICON, MCP_URL, PREV_ICON, serverHtml, urlRowHtml, type Copied, type Mode, type ServerInfo } from './view'
 
 /** Ready to paste into AGENTS.md or CLAUDE.md; true for installed plugins (see mcp.ts TOOLS, model.ts KINDS and STATUSES). */
 export const AGENT_BRIEF = `## Work log
@@ -25,7 +25,7 @@ No \`umlando\` tools? Ask the user to connect the server at \`http://127.0.0.1:4
 `
 
 type Key = { keys: string[]; text: string }
-/** `items`: inline markdown; `{expand}` and `{dots}` stand for the UI's icons. */
+/** `items`: inline markdown; `{expand}`, `{dots}`, `{light}` and `{auto}` stand for the UI's icons. */
 type Section = { id: string; title: string; lead?: string; keys?: Key[]; items: string[]; after?: string }
 
 export const GUIDE_SECTIONS: readonly Section[] = [
@@ -37,7 +37,8 @@ export const GUIDE_SECTIONS: readonly Section[] = [
       '**Captured**: when an agent works in Orca, each stretch of work becomes one entry, with its commits and changed files from git. The run’s outcome sets the status.',
       '**Reported**: agents write what they did, and what is left, through the `report` tool of the `umlando` MCP server.',
       'Every entry shows its time, project, branch, agent and session. Click one for its details.',
-      'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks an agent to write it up.'
+      'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks an agent to write it up.',
+      'Umlando stays light; {light} in the header matches Orca’s theme instead, and {auto} makes it light again.'
     ]
   },
   {
@@ -91,7 +92,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
   }
 ]
 
-const ICONS: Record<string, string> = { expand: EXPAND_ICON, dots: DOTS_ICON }
+const ICONS: Record<string, string> = { expand: EXPAND_ICON, dots: DOTS_ICON, light: LIGHT_ICON, auto: AUTO_ICON }
 const text = (md: string): string => inline(md).replace(/\{(\w+)\}/g, (all, name: string) => (ICONS[name] ? `<span class="guide-icon">${ICONS[name]}</span>` : all))
 
 /** One block per line, so a wrapped bullet hangs under its text. */

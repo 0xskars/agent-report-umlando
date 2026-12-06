@@ -1,4 +1,4 @@
-/* Light by default; dark follows the class Orca sets on <html>. */
+/* Light by default; dark follows the class Orca sets on <html> only when the toggle matches Orca's theme. */
 
 :root {
   --bg: #ffffff;
@@ -32,7 +32,7 @@
   color-scheme: light;
 }
 
-html.dark {
+html.dark[data-appearance='auto'] {
   --bg: #191a1e;
   --surface: #202126;
   --hover: #24252a;
@@ -513,7 +513,7 @@ body:not(.is-ready) .journal {
   transform-origin: top left;
 }
 
-html.dark .menu-list {
+html.dark[data-appearance='auto'] .menu-list {
   border-color: var(--border-strong);
 }
 
@@ -1191,8 +1191,15 @@ html.dark .menu-list {
   margin-left: auto;
 }
 
+/* The theme toggle and `?` sit close together, apart from the bar's other groups. */
+.j-bar .theme-btn,
 .j-bar #guide-btn {
   margin-left: -8px;
+}
+
+/* Holds the theme toggle without a box of its own, so the button lines up as the header's child. */
+.theme-host {
+  display: contents;
 }
 
 .guide {
@@ -2018,11 +2025,11 @@ button.count:hover {
   transform: translateX(300%);
 }
 
-html.dark .segmented {
+html.dark[data-appearance='auto'] .segmented {
   background: rgba(255, 255, 255, 0.05);
 }
 
-html.dark .segmented::before {
+html.dark[data-appearance='auto'] .segmented::before {
   background: rgba(255, 255, 255, 0.1);
   box-shadow: none;
 }

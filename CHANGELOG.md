@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Appearance: Umlando stays light, even in Orca's dark theme; the sun beside **?** in the panel's header and the large view's top bar switches it to match Orca's theme, the moon back to light. Both views follow the choice.
+
 ## [0.1.2] - 2026-12-07
 
 ### Changed

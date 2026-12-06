@@ -3,6 +3,7 @@ import { colorSlot, newEntry, NO_FILTER, type Entry } from '../model'
 import { digest } from '../summary'
 import { spanDays, spanTitle } from './calendar'
 import {
+  AUTO_ICON,
   cardHtml,
   centerHeadHtml,
   chipsHtml,
@@ -16,12 +17,14 @@ import {
   entryMenuItems,
   entryRowHtml,
   filterBarHtml,
+  LIGHT_ICON,
   MIN_BLOCK_MINUTES,
   moreItems,
   parseUi,
   presetRange,
   projectItems,
   spanHtml,
+  themeButtonHtml,
   timeItems,
   timeLabel,
   liveHtml,
@@ -311,14 +314,26 @@ test('Days header: the 1 · 2 · 3 · 7 control, arrows named by the span, and i
   assert.equal(spanTitle(spanDays('2025-12-03', 7), today), '1 – 7 Dec 2025')
 })
 
-test('stored view state: the former Week opens as Days; a missing or odd span shows 3 days', () => {
-  assert.deepEqual(parseUi(null), { filter: NO_FILTER, journal: { view: 'day', span: 3, filter: NO_FILTER } })
+test('stored view state: the former Week opens as Days; a missing or odd span shows 3 days; a missing appearance is light', () => {
+  assert.deepEqual(parseUi(null), { filter: NO_FILTER, appearance: 'light', journal: { view: 'day', span: 3, filter: NO_FILTER } })
   const old = parseUi({ filter: NO_FILTER, journal: { view: 'week', filter: { ...NO_FILTER, project: 'acme/web' } } })
   assert.deepEqual(old.journal, { view: 'days', span: 3, filter: { ...NO_FILTER, project: 'acme/web' } })
   assert.equal(parseUi({ journal: { view: 'days', span: 7 } }).journal.span, 7)
   for (const span of [0, 4, '2', null, 2.5]) assert.equal(parseUi({ journal: { view: 'days', span } }).journal.span, 3, String(span))
   assert.equal(parseUi({ journal: { view: 'month' } }).journal.view, 'day')
   assert.equal(parseUi('broken').journal.view, 'day')
+  assert.equal(parseUi({ filter: NO_FILTER, journal: { view: 'day' } }).appearance, 'light', 'stored before the toggle: light')
+  assert.equal(parseUi({ appearance: 'auto' }).appearance, 'auto')
+  assert.equal(parseUi({ appearance: 'dark' }).appearance, 'light')
+})
+
+test('theme toggle: one name, pressed while it matches Orca; the tooltip says what a click does', () => {
+  const light = themeButtonHtml('light')
+  assert.match(light, /^<button class="icon-btn theme-btn" type="button" data-action="theme" aria-label="Match Orca theme" aria-pressed="false" title="Match Orca theme">/)
+  assert.ok(light.includes(LIGHT_ICON) && !light.includes(AUTO_ICON), 'the sun while light')
+  const auto = themeButtonHtml('auto')
+  assert.match(auto, /aria-label="Match Orca theme" aria-pressed="true" title="Always light">/)
+  assert.ok(auto.includes(AUTO_ICON) && !auto.includes(LIGHT_ICON), 'the moon while matching')
 })
 
 test('summary card: the digest line, then the summary or a gist; asking replaces Summarize', () => {

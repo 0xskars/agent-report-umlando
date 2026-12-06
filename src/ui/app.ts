@@ -32,6 +32,7 @@ import {
   projectItems,
   projectListHtml,
   spanHtml,
+  themeButtonHtml,
   timeItems,
   timelineHtml,
   viewsHtml,
@@ -102,6 +103,7 @@ const narrowed = (f: Filter, scoped = false): boolean => Boolean((!scoped && f.p
 export function startApp(mode: Mode): void {
   const errorBar = element('#error')
   const guideButton = element('#guide-btn')
+  const themeHost = element('#theme-host')
   const detailsView = element('#details-view')
   const dNav = element('#d-nav')
   const dBody = element('#d-body')
@@ -634,8 +636,15 @@ export function startApp(mode: Mode): void {
 
   // Storage
 
+  /** Light, or Orca's theme: the `dark` class on <html> counts only with `auto`. */
+  function applyAppearance(): void {
+    document.documentElement.dataset.appearance = ui.appearance
+    paint(themeHost, themeButtonHtml(ui.appearance))
+  }
+
   function saveUi(next: Ui): void {
     ui = next
+    applyAppearance()
     render()
     void orca.storage.set(UI_KEY, ui).catch(fail)
   }
@@ -895,6 +904,9 @@ export function startApp(mode: Mode): void {
       case 'menu-pick':
         if (target.dataset.menu) pickMenu(target.dataset.menu, value)
         break
+      case 'theme':
+        saveUi({ ...ui, appearance: ui.appearance === 'light' ? 'auto' : 'light' })
+        break
       case 'open-journal':
         run(orca.plugin.request('journal.open'))
         break
@@ -1069,7 +1081,9 @@ export function startApp(mode: Mode): void {
 
   async function loadUi(): Promise<void> {
     const value = await latest(UI_KEY)
-    if (value !== STALE) ui = parseUi(value)
+    if (value === STALE) return
+    ui = parseUi(value)
+    applyAppearance()
   }
 
   async function loadProjects(): Promise<void> {
@@ -1125,6 +1139,8 @@ export function startApp(mode: Mode): void {
     if (mode === 'panel' && record(await orca.plugin.request('guide.firstRun').catch(() => null)).show === true) openGuide(true)
   }
 
+  // The light default, as the page opened, until the stored choice is read.
+  applyAppearance()
   start()
     .catch(fail)
     .finally(() => document.body.classList.add('is-ready'))
