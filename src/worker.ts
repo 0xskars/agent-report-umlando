@@ -543,9 +543,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
   }
 
-  /** Where Summarize runs unless told: the idle session (done or waiting) whose state began last. */
-  const idleSession = <T extends TargetSession & { at: number }>(sessions: readonly T[]): T | null =>
-    sessions.filter((s) => !s.busy).sort((a, b) => b.at - a.at)[0] ?? null
+  /** Where Summarize runs unless told: the one idle session (done or waiting); null when none is, or several are and only a person knows which one they are in. */
+  const onlyIdle = <T extends TargetSession>(sessions: readonly T[]): { session: T | null; several: boolean } => {
+    const idle = sessions.filter((s) => !s.busy)
+    return { session: idle.length === 1 ? idle[0]! : null, several: idle.length > 1 }
+  }
 
   /** The agent a new session starts with: the setting's, or with auto the agent of the newest logged entry that names one, else claude. */
   const newSessionAgent = async (): Promise<string> => {
@@ -560,12 +562,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   orca.panels.handle('summary.targets', async () => {
-    const sessions = (await focusedPlace()) ? await sessionsHere() : []
-    const idle = idleSession(sessions)
+    // Newest state first, so the session just used sits on top.
+    const sessions = ((await focusedPlace()) ? await sessionsHere() : []).sort((a, b) => b.at - a.at)
+    const { session, several } = onlyIdle(sessions)
     const agent = await newSessionAgent()
     return {
       sessions: sessions.map(({ terminalId, agent, title, busy }) => ({ terminalId, agent, title, busy })),
-      auto: idle ? { kind: 'session', terminalId: idle.terminalId } : { kind: 'new', agent },
+      auto: session ? { kind: 'session', terminalId: session.terminalId } : several ? null : { kind: 'new', agent },
       agents: [...new Set<string>([...SUMMARY_AGENTS, agent])]
     }
   })
@@ -591,7 +594,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       session = sessions.find((s) => s.terminalId === picked.terminalId) ?? null
       if (!session) throw invalid('That session is gone')
       if (session.busy) throw invalid('That session is busy')
-    } else if (!picked) session = idleSession(sessions)
+    } else if (!picked) {
+      const idle = onlyIdle(sessions)
+      if (idle.several) throw invalid('Pick a session: more than one agent is idle here')
+      session = idle.session
+    }
     const agent = session?.agent ?? (picked?.kind === 'new' ? picked.agent : await newSessionAgent())
     const name = summaryName(scope, day, only)
     const root = place.path.replace(/[\\/]+$/, '')

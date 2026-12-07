@@ -160,8 +160,8 @@ export const SUMMARY_AGENTS = ['claude', 'codex', 'omp', 'opencode', 'pi', 'gemi
 /** Where Summarize runs: an agent session already open, or a new one of an agent. */
 export type SummaryTarget = { kind: 'session'; terminalId: string } | { kind: 'new'; agent: string }
 export type TargetSession = { terminalId: string; agent: string; title: string; busy: boolean }
-/** What the ▾ menu lists: the focused workspace's sessions, where the main click runs, and agents to start. */
-export type SummaryTargets = { sessions: TargetSession[]; auto: SummaryTarget; agents: string[] }
+/** What the ▾ menu lists: the focused workspace's sessions (newest first), where the main click runs (null: several are idle, a person picks), and agents to start. */
+export type SummaryTargets = { sessions: TargetSession[]; auto: SummaryTarget | null; agents: string[] }
 
 /** A target from a request; null when it names none, or names it wrong. */
 export function parseTarget(value: unknown): SummaryTarget | null {
@@ -173,8 +173,8 @@ export function parseTarget(value: unknown): SummaryTarget | null {
 
 export function parseTargets(value: unknown): SummaryTargets | null {
   const v = record(value)
-  const auto = parseTarget(v.auto)
-  if (!auto || !Array.isArray(v.sessions) || !Array.isArray(v.agents)) return null
+  const auto = v.auto === null ? null : parseTarget(v.auto)
+  if ((v.auto !== null && !auto) || !Array.isArray(v.sessions) || !Array.isArray(v.agents)) return null
   const sessions = v.sessions.flatMap((item) => {
     const s = record(item)
     const id = text(s.terminalId)

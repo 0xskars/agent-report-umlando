@@ -165,9 +165,11 @@ export function startApp(mode: Mode): void {
   let lives: Live[] = []
   let pending: Pending[] = []
   let server: ServerInfo | null = null
-  /** Where Summarize can run, as the worker said when the ▾ menu last opened. */
+  /** Where Summarize can run, as the worker last said. */
   let targets: SummaryTargets | null = null
   let targetsToken = 0
+  /** The session last picked in the ▾ menu; the menu starts on it while it is still idle. */
+  let lastSession: string | null = null
   /** Every project name the worker has seen, with when it was last seen. */
   let knownProjects: Record<string, number> = {}
   /** Summaries asked for whose `pending` item has not arrived yet, by storage key; `agent` is '' until the worker names it. */
@@ -802,19 +804,39 @@ export function startApp(mode: Mode): void {
     )
   }
 
-  /** The ▾ beside Summarize: opens once the worker has said where it can run, so the list never jumps. */
-  function toggleSummaryMenu(): void {
+  /** Asks the worker where Summarize can run, then calls `then` unless a newer ask or menu toggle came since. */
+  function loadTargets(then: (t: SummaryTargets) => void): void {
     const token = ++targetsToken
-    if (menu?.name === 'summary') return toggleMenu('summary')
     orca.plugin.request('summary.targets').then((value) => {
       if (token !== targetsToken) return
       targets = parseTargets(value)
-      if (!targets) return
-      const { items, current } = summaryItems(targets)
-      menu = { name: 'summary', active: items.findIndex((i) => current.includes(i.value)) }
-      render()
-      focusTrigger('summary')
+      if (targets) then(targets)
     }, fail)
+  }
+
+  /** The main click: runs where the worker would; with several idle sessions here, opens the ▾ menu so a person picks theirs. */
+  function startSummary(): void {
+    loadTargets((t) => (t.auto ? summarize(t.auto) : openSummaryMenu(t)))
+  }
+
+  /** Opens the ▾ menu on the last picked session while it is idle, else on the main click's choice, else the first idle session. */
+  function openSummaryMenu(t: SummaryTargets): void {
+    const { items, current } = summaryItems(t)
+    const usable = (value: string): number => items.findIndex((i) => i.value === value && !i.disabled)
+    const last = lastSession ? usable(`session:${lastSession}`) : -1
+    const firstIdle = items.findIndex((i) => i.value.startsWith('session:') && !i.disabled)
+    menu = { name: 'summary', active: last >= 0 ? last : current[0] ? usable(current[0]) : firstIdle }
+    render()
+    focusTrigger('summary')
+  }
+
+  /** The ▾ beside Summarize: opens once the worker has said where it can run, so the list never jumps. */
+  function toggleSummaryMenu(): void {
+    if (menu?.name === 'summary') {
+      ++targetsToken
+      return toggleMenu('summary')
+    }
+    loadTargets(openSummaryMenu)
   }
 
   // Menus
@@ -854,8 +876,10 @@ export function startApp(mode: Mode): void {
       const split = value.indexOf(':')
       const kind = value.slice(0, split)
       const id = value.slice(split + 1)
-      if (kind === 'session') summarize({ kind, terminalId: id })
-      else if (kind === 'new') summarize({ kind, agent: id })
+      if (kind === 'session') {
+        lastSession = id
+        summarize({ kind, terminalId: id })
+      } else if (kind === 'new') summarize({ kind, agent: id })
       else render()
       return
     }
@@ -1014,7 +1038,7 @@ export function startApp(mode: Mode): void {
         cancelSummary()
         break
       case 'summarize':
-        summarize()
+        startSummary()
         break
       case 'toggle-summary':
         expanded = !expanded

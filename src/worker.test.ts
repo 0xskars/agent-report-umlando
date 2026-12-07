@@ -246,7 +246,7 @@ const SESSIONS = [
   { terminalId: 't4', title: 'gemini', agent: 'gemini', state: 'blocked', stateStartedAt: 500 }
 ]
 
-test('Summarize runs in the session you are in: the newest idle one gets one line and Enter; ▾ lists the rest', async () => {
+test('Summarize with several idle sessions here lets a person pick; the picked one gets one line and Enter; ▾ lists newest first', async () => {
   const root = await tempFolder()
   try {
     const w = await mount({}, { path: root, agents: SESSIONS })
@@ -254,16 +254,18 @@ test('Summarize runs in the session you are in: the newest idle one gets one lin
     const day = dayOf(Date.now())
     assert.deepEqual(await w.request('summary.targets'), {
       sessions: [
+        { terminalId: 't4', agent: 'gemini', title: '', busy: true },
         { terminalId: 't1', agent: 'claude', title: 'Fix login redirect', busy: true },
-        { terminalId: 't2', agent: 'codex', title: '', busy: false },
         { terminalId: 't3', agent: 'omp', title: 'Research the API', busy: false },
-        { terminalId: 't4', agent: 'gemini', title: '', busy: true }
+        { terminalId: 't2', agent: 'codex', title: '', busy: false }
       ],
-      auto: { kind: 'session', terminalId: 't3' },
+      auto: null,
       agents: ['claude', 'codex', 'omp', 'opencode', 'pi', 'gemini', 'copilot', 'amp', 'cursor', 'droid']
     })
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day }), refused(/Pick a session/))
+    assert.deepEqual(w.host.callsOf('terminal.sendText'), [], 'nothing is typed into a guessed session')
 
-    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'omp', name: day })
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't3' } }), { agent: 'omp', name: day })
     const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
     const log = logFile(file)
     const [sent] = w.host.callsOf('terminal.sendText') as { terminalId: string; text: string; enter: boolean }[]
@@ -345,10 +347,10 @@ test('an ask whose terminal closes, or whose launched session is done without wr
   }
 })
 
-test('an ask sent to an idle session is dropped once that session works on it and goes done without writing, not on an earlier done', async () => {
+test('the one idle session here gets the main click; it is dropped once that session works on it and goes done without writing, not on an earlier done', async () => {
   const root = await tempFolder()
   try {
-    const w = await mount({}, { path: root, agents: SESSIONS })
+    const w = await mount({}, { path: root, agents: SESSIONS.filter((s) => s.terminalId !== 't2') })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     const asking = (): number => parsePending(w.host.data().storage[PENDING_KEY]).length

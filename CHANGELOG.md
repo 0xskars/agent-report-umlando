@@ -11,7 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- **Summarize** runs in the session you are in: the focused workspace's agent that went idle last gets the request as one line, and reads the log from a file in `.umlando/summaries/`. With no idle agent there, it starts a new session. **Asking…** names the agent that got it.
+- **Summarize** runs in an agent session of the focused workspace: the idle one gets the request as one line, and reads the log from a file in `.umlando/summaries/`. With several idle, **▾** opens so you pick yours; with none, it starts a new session. **Asking…** names the agent that got it.
 - **Summary agent** now picks only the agent a new session starts with. Its new default, **Auto**, takes the agent of your newest logged entry, else claude; gemini, cursor and droid join the list.
 - `.umlando/.gitignore` now keeps everything in `.umlando/` out of git; one written by an older version is updated on its own.
 

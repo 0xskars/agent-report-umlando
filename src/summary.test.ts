@@ -72,6 +72,7 @@ test('targets: a session by terminal or a new session of an agent; auto is a set
     agents: ['claude']
   })
   assert.equal(parseTargets({ sessions: [], agents: [] }), null)
+  assert.deepEqual(parseTargets({ sessions: [], auto: null, agents: [] }), { sessions: [], auto: null, agents: [] }, 'several idle sessions: a person picks')
 })
 
 test('summary files have safe names for every scope', () => {
