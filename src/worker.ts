@@ -78,7 +78,7 @@ type ResumeAgent = HostParams<'agent.resume'>['agent']
 const RESUMABLE: Record<ResumeAgent, true> = {
   claude: true, codebuddy: true, codex: true, qoder: true, 'qoder-cn': true, 'qwen-code': true, antigravity: true, opencode: true,
   opencode2: true, pi: true, 'mimo-code': true, droid: true, grok: true, devin: true, omp: true, 'prime-agent': true, copilot: true,
-  cursor: true, kimi: true, muse: true, zcode: true, dsh: true, jcode: true, kiro: true, hermes: true
+  cursor: true, kimi: true, muse: true, zcode: true, dsh: true, jcode: true, kiro: true, hermes: true, gemini: true
 }
 const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && Object.hasOwn(RESUMABLE, agent)
 
