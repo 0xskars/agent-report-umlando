@@ -328,13 +328,15 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(LIVE_KEY, [...kept, step.live])
     })
 
-  /** Terminals Umlando started for asked summaries, with when each reported done; null while it is not done. */
-  const launched = new Map<string, number | null>()
+  /** Terminals given an asked summary, with when each reported done; null while working on it, `ARMING` until a session that was already idle starts on it. */
+  const ARMING = -1
+  const followed = new Map<string, number | null>()
 
   orca.events.on('agent.status.changed', (event) => {
     const state = event.mainAgent?.state ?? event.state
     const terminal = event.terminalId
-    if (terminal && launched.has(terminal)) launched.set(terminal, state === 'done' ? (launched.get(terminal) ?? Date.now()) : null)
+    const was = terminal ? followed.get(terminal) : undefined
+    if (terminal && was !== undefined) followed.set(terminal, state !== 'done' ? null : was === null ? Date.now() : was)
     return onStatus({
       paneKey: event.paneKey,
       workspaceId: event.workspaceListId ?? event.workspaceId,
@@ -365,7 +367,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const watcher = watchers.get(key)
     if (!watcher) return
     clearTimeout(watcher.timer)
-    if (watcher.terminalId) launched.delete(watcher.terminalId)
+    if (watcher.terminalId) followed.delete(watcher.terminalId)
     watchers.delete(key)
   }
 
@@ -394,13 +396,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const storeSummary = (scope: Scope, name: string, text: string, at?: number): Promise<Pending | null> =>
     takePending(scope, name, at, (asked) => orca.storage.set(summaryKey(scope, name), { scope, name, text: text.trim(), at: Date.now(), agent: asked.agent }))
 
-  /** Polls for the file an asked summary's agent writes and takes it once its size holds between two polls; drops the ask when it times out, its terminal closes, or the session Umlando started for it is done and wrote nothing. */
+  /** Polls for the file an asked summary's agent writes and takes it once its size holds between two polls; drops the ask when it times out, its terminal closes, or its session finished working on it and wrote nothing. */
   const watch = (asked: Pending): void => {
     const { file, terminalId, workspaceId } = asked
     const key = summaryKey(asked.scope, asked.name)
-    const follow = asked.launched ? terminalId : null
+    const follow = terminalId
     unwatch(key)
-    if (follow) launched.set(follow, null)
+    if (follow) followed.set(follow, asked.launched ? null : ARMING)
     let size = -1
     let seen = false
     /** Takes the file as it is, when it holds text. */
@@ -410,11 +412,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (file && (await storeSummary(asked.scope, asked.name, text, asked.at))) await unlink(file).catch(() => undefined)
       return true
     }
-    /** Whether its agent can no longer answer: the session Umlando started is done, or the terminal is closed (or never showed). */
+    /** Whether its agent can no longer answer: its session finished working on it, or the terminal is closed (or never showed). */
     const gone = async (): Promise<boolean> => {
       if (!terminalId || !workspaceId) return false
-      const doneAt = follow ? launched.get(follow) : null
-      if (typeof doneAt === 'number' && Date.now() - doneAt >= options.graceMs) return true
+      const doneAt = follow ? followed.get(follow) : null
+      if (typeof doneAt === 'number' && doneAt !== ARMING && Date.now() - doneAt >= options.graceMs) return true
       const listed = await orca.host.call('terminal.list', { workspaceId }).catch(() => null)
       if (!listed) return false
       if (listed.terminals.some((t) => t.id === terminalId)) {

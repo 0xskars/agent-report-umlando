@@ -345,6 +345,29 @@ test('an ask whose terminal closes, or whose launched session is done without wr
   }
 })
 
+test('an ask sent to an idle session is dropped once that session works on it and goes done without writing, not on an earlier done', async () => {
+  const root = await tempFolder()
+  try {
+    const w = await mount({}, { path: root, agents: SESSIONS })
+    await w.emit('agent.status.changed', status('working'))
+    const day = dayOf(Date.now())
+    const asking = (): number => parsePending(w.host.data().storage[PENDING_KEY]).length
+    const t3 = (state: 'working' | 'done'): Promise<unknown> => w.emit('agent.status.changed', status(state, { paneKey: 'pane-3', terminalId: 't3', title: 'π - Research the API' }))
+
+    await w.request('summary.ask', { scope: 'day', day })
+    await t3('done')
+    await new Promise((ok) => setTimeout(ok, 80))
+    assert.equal(asking(), 1, 'a done from before it took the prompt keeps the ask')
+    await t3('working')
+    await t3('done')
+    await until(() => asking() === 0, 'done after working on it drops the ask')
+    assert.ok(!(await exists(logFile(`${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`))))
+    assert.deepEqual(w.refusals, [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('asks stored before terminals were named still time out; one still due keeps waiting', async () => {
   const day = dayOf(Date.now())
   const stale = { scope: 'week', name: '2026-W01', at: Date.now() - PENDING_MS - 1000, agent: 'omp' }

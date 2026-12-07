@@ -227,7 +227,16 @@ const requests: Record<string, unknown> = {
   'server.info': storage[SERVER_KEY],
   'entries.update': { ok: true },
   'entries.remove': { ok: true },
-  'summary.ask': { ok: true },
+  'summary.ask': { agent: 'claude', name: summaryName('day', today) },
+  'summary.targets': {
+    sessions: [
+      { terminalId: 't1', agent: 'claude', title: 'Rate limit the public API', busy: false },
+      { terminalId: 't2', agent: 'codex', title: 'Fix the login redirect loop', busy: true }
+    ],
+    auto: { kind: 'session', terminalId: 't1' },
+    agents: ['claude', 'codex', 'omp', 'opencode', 'pi', 'gemini', 'copilot', 'amp', 'cursor', 'droid']
+  },
+  'summary.cancel': { cancelled: true },
   'journal.open': null,
   'entry.open': null,
   'entry.resume': null
