@@ -18,8 +18,6 @@ const TALL = [420, 872]
 /** Captures are made at 3×, so the art pages can enlarge them and stay crisp at 2560 wide. */
 const CAPTURE_SCALE = 3
 
-const sel = (s) => JSON.stringify(s)
-
 /** Elements the art pages crop to or point callouts at: name → selector, first match. */
 const PANEL_MARKS = {
   strip: '#strip',
@@ -140,39 +138,55 @@ async function openChrome() {
       pending.set(++next, { ok, fail, method })
       ws.send(JSON.stringify({ id: next, method, params }))
     })
-  const evaluate = async (expression) => {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`)
+  /** Runs `fn` in the page with `args` passed as values, never spliced into source; resolves with its JSON result. */
+  const call = async (fn, ...args) => {
+    const { result: global } = await send('Runtime.evaluate', { expression: 'globalThis' })
+    const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
+      functionDeclaration: fn.toString(),
+      objectId: global.objectId,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true,
+      awaitPromise: true
+    })
+    if (exceptionDetails) throw new Error(`${fn.name || 'page function'}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`)
     return result.value
   }
+  const present = (selector) => document.querySelector(selector) !== null
   await send('Runtime.enable')
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 
   const tab = {
-    evaluate,
-    async waitFor(expression, ms = 5000) {
-      for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await evaluate(`Boolean(${expression})`)) return
-      throw new Error(`Timed out waiting for ${expression}${pageError ? `; the page threw: ${pageError}` : ''}`)
+    call,
+    /** Polls `fn(...args)` in the page until it is truthy. */
+    async waitFor(fn, ...args) {
+      for (const end = Date.now() + 5000; Date.now() < end; await sleep(50)) if (await call(fn, ...args)) return
+      throw new Error(`Timed out waiting for ${fn.toString()} ${JSON.stringify(args)}${pageError ? `; the page threw: ${pageError}` : ''}`)
     },
     async open(url, [width, height], scale = 2) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
       await send('Page.navigate', { url: 'about:blank' })
       pageError = null
       await send('Page.navigate', { url })
-      await tab.waitFor(`location.href === ${sel(url)} && document.readyState === 'complete'`)
+      await tab.waitFor((href) => location.href === href && document.readyState === 'complete', url)
     },
     /** A real mouse click in the middle of `selector`; then waits for `ready`, if given. */
     async click(selector, ready) {
-      await tab.waitFor(`document.querySelector(${sel(selector)})`)
-      const { x, y } = await evaluate(`(() => { const r = document.querySelector(${sel(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+      await tab.waitFor(present, selector)
+      const { x, y } = await call((s) => {
+        const r = document.querySelector(s).getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      }, selector)
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
-      if (ready) await tab.waitFor(`document.querySelector(${sel(ready)})`)
+      if (ready) await tab.waitFor(present, ready)
       await sleep(300)
     },
     async shot(file) {
       await sleep(400)
       if (pageError) throw new Error(`${file}: ${pageError}`)
-      const error = await evaluate(`(() => { const e = document.querySelector('#error'); return e && !e.hidden ? e.textContent : null })()`)
+      const error = await call(() => {
+        const e = document.querySelector('#error')
+        return e && !e.hidden ? e.textContent : null
+      })
       if (error) throw new Error(`${file}: the page shows an error: ${error}`)
       const { data } = await send('Page.captureScreenshot', { format: 'png' })
       writeFileSync(file, Buffer.from(data, 'base64'))
@@ -209,32 +223,32 @@ async function captures(bundles, out) {
       for (const theme of THEMES) {
         const seed = encodeURIComponent(JSON.stringify({ theme, ui: scene.ui }))
         await tab.open(`${pages[scene.page]}#${seed}`, scene.size, CAPTURE_SCALE)
-        await tab.waitFor(`document.querySelector('[data-action="open-entry"]')`)
+        await tab.waitFor(() => document.querySelector('[data-action="open-entry"]') !== null)
         await scene.steps?.(tab)
         await tab.shot(join(out, `${name}-${theme}.png`))
-        marks[`${name}-${theme}`] = { size: scene.size, marks: await tab.evaluate(rectsOf(scene.marks)) }
+        marks[`${name}-${theme}`] = { size: scene.size, marks: await tab.call(rectsOf, scene.marks ?? {}) }
       }
     }
   } finally {
     await tab.close()
   }
   // A script rather than JSON: the art pages load it from file://, where fetch is not allowed. One capture a line.
-  const lines = Object.entries(marks).map(([name, m]) => `  ${sel(name)}: ${JSON.stringify(m)}`)
+  const lines = Object.entries(marks).map(([name, m]) => `  ${JSON.stringify(name)}: ${JSON.stringify(m)}`)
   writeFileSync(join(out, 'marks.js'), `// Written by shoot.mjs: each capture's size and its marks' boxes [x, y, width, height], in CSS pixels.\nwindow.MARKS = {\n${lines.join(',\n')}\n}\n`)
   console.log(`  ${shown(join(out, 'marks.js'))}`)
 }
 
-/** An expression for the boxes of `marks` ({ name: selector }) on the page, as [x, y, width, height]; a missing one is left out. */
-const rectsOf = (marks) => `(() => {
+/** Runs in the page: the boxes of `marks` ({ name: selector }) as [x, y, width, height]; a missing one is left out. */
+function rectsOf(marks) {
   const out = {}
-  for (const [name, selector] of Object.entries(${sel(marks)})) {
+  for (const [name, selector] of Object.entries(marks)) {
     const el = document.querySelector(selector)
     if (!el) continue
     const r = el.getBoundingClientRect()
     out[name] = [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10)
   }
   return out
-})()`
+}
 
 async function render(page, width, height, scale, out) {
   const [file, hash] = page.split('#')
