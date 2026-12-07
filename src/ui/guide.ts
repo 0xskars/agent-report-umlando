@@ -37,7 +37,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
       '**Captured**: when an agent works in Orca, each stretch of work becomes one entry, with its commits and changed files from git. The run’s outcome sets the status.',
       '**Reported**: agents write what they did, and what is left, through the `report` tool of the `umlando` MCP server.',
       'Every entry shows its time, project, branch, agent and session. Click one for its details.',
-      'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks the Summary agent (omp unless set otherwise in Settings) to write it up in a terminal of the focused workspace.',
+      'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks the agent you are working with in the focused workspace to write it up, or starts one when none is free. **▾** beside it picks another session or a new one; hover **Asking…** to cancel.',
       'Umlando stays light; {light} in the header matches Orca’s theme instead, and {auto} makes it light again.'
     ]
   },

@@ -62,7 +62,7 @@ Every entry names the agent that did the work and its session: the session's tit
 The **Umlando** panel has, from top to bottom:
 
 - **Week strip**: the days of the week, with dots on days that have work; arrows move by week.
-- **Day card**: the chosen day's plain summary and **Summarize**.
+- **Day card**: the chosen day's plain summary, and **Summarize** with **▾** beside it (see [Summaries](#summaries)).
 - **Live agents**: which agents are working right now.
 - **Filters**: see [Filters](#filters).
 - **Timeline**: the day's entries, newest first, with time, title, status and labels (project, branch, agent, kind).
@@ -109,14 +109,20 @@ Orca opens tabs only for files in a workspace, so the tab is an empty file, `.um
 
 Every day, week and project has a plain summary: entries, projects, active time and open items, such as `7 entries · 3 projects · 4h 12m`.
 
-**Summarize** asks for a written one. Umlando launches the **Summary agent** (omp unless you pick another) in a terminal of the focused workspace, with the log in its prompt. The agent writes its summary to a file in that workspace, such as `.umlando/summaries/day-2026-12-07.md`; Umlando picks it up within a few seconds, shows it under the plain one and deletes the file. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts. Until then it shows as pending, for up to 15 minutes, even across a restart of Orca.
+**Summarize** asks for a written one, in the agent session you are in: of the focused workspace's agents, the one that went idle last (done, or waiting for you) gets the request as one line. With no idle agent there, Umlando starts a new session of the **Summary agent** in the focused workspace: by default the agent of your newest logged entry, else claude.
+
+**▾** beside **Summarize** (on the panel's day card and in the large view's top bar) lists where else it can run: each agent session of the focused workspace, busy ones shown but not pickable, and **New session** with claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid. The one the main click would use is ticked.
+
+Umlando writes the log to a file the agent reads, such as `.umlando/summaries/day-2026-12-07.log.md`, and the agent writes its summary beside it, `day-2026-12-07.md`. Umlando picks that up within a few seconds, shows it under the plain one and deletes both files. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts.
+
+While it waits, the card says **Asking claude…** (or whichever agent got it); hover it and click **Cancel** to stop waiting. The agent's terminal stays open. Umlando also stops waiting when that terminal closes, when a session it started finishes without writing a summary, or after 15 minutes, even across a restart of Orca.
 
 ## Settings
 
 | Setting | Default | |
 | --- | --- | --- |
 | **Record sessions automatically** (`capture.auto`) | on | Off keeps only what agents report. |
-| **Summary agent** (`summary.agent`) | `omp` | One of `omp`, `claude`, `codex`, `opencode`, `pi`, `copilot`, `amp`; it runs in a terminal of the focused workspace. |
+| **Summary agent** (`summary.agent`) | `auto` | The agent a new session starts with when Summarize finds no idle agent in the focused workspace. `auto` takes the agent of your newest logged entry, else `claude`; or pick one of `claude`, `codex`, `omp`, `opencode`, `pi`, `gemini`, `copilot`, `amp`, `cursor`, `droid`. |
 
 ## Requests
 
@@ -133,7 +139,7 @@ orca plugin dev request $K summary.ask --data '{"scope":"week","day":"2026-12-01
 | --- | --- |
 | Entries | `entries.update` (`day`, `id` plus any of `title`, `body`, `kind`, `status`, `labels`, `next`, `project` (a name, or `null` for no project)), `entries.remove` (`day`, `id`) |
 | Sessions | `entry.open` (`day`, `id`), `entry.resume` (`day`, `id`) |
-| Summaries | `summary.ask` (`scope`: `day`, `week` or `project`; `day`; `project?`) |
+| Summaries | `summary.targets` (where Summarize can run: the focused workspace's sessions, where the main click runs, agents to start), `summary.ask` (`scope`: `day`, `week` or `project`; `day`; `project?`; `target?`: `{"kind":"session","terminalId":"…"}` or `{"kind":"new","agent":"…"}`, else where the main click runs), `summary.cancel` (`scope`, `name`) |
 | Views | `journal.open` (the large view, in the focused workspace) |
 | Server | `server.info` (port, URL, whether it listens) |
 

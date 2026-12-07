@@ -257,7 +257,7 @@ body:not(.is-ready) .journal {
   opacity: 0.45;
 }
 
-/* Someone is writing a summary: a small turning ring before the words. */
+/* Someone is writing a summary: a small turning ring before the words; hovering offers Cancel in the same spot. */
 .asking {
   display: inline-flex;
   align-items: center;
@@ -274,6 +274,88 @@ body:not(.is-ready) .journal {
   border-top-color: var(--accent);
   border-radius: 999px;
   content: '';
+}
+
+.asking-swap {
+  display: inline-grid;
+}
+
+.asking-swap > span {
+  grid-area: 1 / 1;
+}
+
+.asking-cancel {
+  justify-self: end;
+  color: var(--accent);
+  font-weight: 500;
+  visibility: hidden;
+}
+
+.asking:hover::before,
+.asking:focus-visible::before,
+.asking:hover .asking-text,
+.asking:focus-visible .asking-text {
+  visibility: hidden;
+}
+
+.asking:hover .asking-cancel,
+.asking:focus-visible .asking-cancel {
+  visibility: visible;
+}
+
+/* Summarize and its ▾ as one control; the list hangs from the right. */
+.split {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.split-menu .menu-button {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+.split-menu .menu-button-label {
+  display: none;
+}
+
+.split-menu .menu-chevron {
+  color: var(--accent);
+}
+
+.split-menu .menu-list {
+  right: 0;
+  left: auto;
+  transform-origin: top right;
+}
+
+.split .menu-button:disabled {
+  opacity: 0.45;
+}
+
+.split.is-link .menu-button {
+  width: 18px;
+  height: 20px;
+  margin-left: 1px;
+}
+
+.split.is-btn .btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split.is-btn .menu-button {
+  width: 26px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.split.is-btn .menu-button:hover:not(:disabled),
+.split.is-btn .menu-button[aria-expanded='true'] {
+  background: var(--accent-soft);
 }
 
 /* Header */

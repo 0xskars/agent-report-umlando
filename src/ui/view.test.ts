@@ -3,6 +3,8 @@ import { colorSlot, newEntry, NO_FILTER, type Entry } from '../model'
 import { digest } from '../summary'
 import { spanDays, spanTitle } from './calendar'
 import {
+  askHtml,
+  askingHtml,
   AUTO_ICON,
   cardHtml,
   centerHeadHtml,
@@ -18,12 +20,14 @@ import {
   entryRowHtml,
   filterBarHtml,
   LIGHT_ICON,
+  menuListHtml,
   MIN_BLOCK_MINUTES,
   moreItems,
   parseUi,
   presetRange,
   projectItems,
   spanHtml,
+  summaryItems,
   themeButtonHtml,
   timeItems,
   timeLabel,
@@ -406,4 +410,65 @@ test('first run: the MCP URL to copy, the server state and the way to the Guide'
   assert.match(connectHtml({ url: 'http://127.0.0.1:41917/mcp', listening: true, error: null }, null), /class="server is-ok"/)
   assert.match(connectHtml({ url: '', listening: false, error: 'Port 41917 is taken' }, 'ok'), /class="server is-error"[^]*Port 41917 is taken/)
   assert.match(connectHtml(null, 'ok'), /<button class="copy-btn is-copied" type="button" data-action="copy-url" data-value="http:\/\/127.0.0.1:41917\/mcp" aria-label="Copy the URL">/)
+})
+
+test('Summarize is a split button: the main click, and a ▾ listing this workspace’s sessions and agents to start', () => {
+  const quiet = { summary: null, asking: null, expanded: false }
+  const card = cardHtml('Today', digest([fix]), quiet, { scope: 'day', menu: null })
+  assert.match(
+    card,
+    /<span class="split is-link"><button class="link" type="button" data-action="summarize" data-scope="day">Summarize<\/button><div class="menu split-menu" data-menu="summary"><button class="menu-button" type="button" data-action="menu" data-value="summary" aria-haspopup="listbox" aria-expanded="false" aria-label="Summarize in another session" title="Pick a session or start one">/
+  )
+
+  const targets = {
+    sessions: [
+      { terminalId: 't1', agent: 'claude', title: 'Fix <login>', busy: true },
+      { terminalId: 't3', agent: 'omp', title: '', busy: false }
+    ],
+    auto: { kind: 'session', terminalId: 't3' } as const,
+    agents: ['claude', 'codex']
+  }
+  const { items, current } = summaryItems(targets)
+  assert.deepEqual(
+    items.map((i) => [i.group, i.value, i.label, Boolean(i.disabled)]),
+    [
+      ['This session', 'session:t1', 'claude · Fix <login>', true],
+      ['This session', 'session:t3', 'omp', false],
+      ['New session', 'new:claude', 'claude', false],
+      ['New session', 'new:codex', 'codex', false]
+    ]
+  )
+  assert.deepEqual(current, ['session:t3'], 'where the main click runs is ticked')
+  const list = menuListHtml('summary', items, current, 1)
+  assert.match(
+    list,
+    /<div class="menu-group" role="presentation">This session<\/div><button class="menu-item" type="button" role="option" tabindex="-1" aria-selected="false" disabled aria-disabled="true" data-action="menu-pick" data-menu="summary" data-value="session:t1"><span class="menu-tick"><\/span><span class="menu-label">claude · Fix &#60;login&#62;<\/span><span class="menu-hint">busy<\/span><\/button>/,
+    'a busy session shows, muted and not pickable'
+  )
+  assert.match(list, /class="menu-item is-active"[^>]*aria-selected="true"[^>]*data-value="session:t3">/)
+  assert.match(list, /<div class="menu-group" role="presentation">New session<\/div><button[^>]*data-value="new:claude">/)
+  assert.match(cardHtml('Today', digest([fix]), quiet, { scope: 'day', menu: list }), /aria-expanded="true"[^]*<div class="menu-list" role="listbox">/)
+
+  const none = summaryItems({ sessions: [], auto: { kind: 'new', agent: 'codex' }, agents: ['claude', 'codex'] })
+  assert.deepEqual(none.current, ['new:codex'])
+  assert.match(
+    menuListHtml('summary', none.items, none.current, 2),
+    /This session<\/div><div class="menu-empty" role="presentation">No agent here; pick one to start<\/div><div class="menu-group" role="presentation">New session<\/div>/
+  )
+
+  assert.match(askHtml('week', null, false), /^<span class="split is-btn"><button class="btn is-accent" type="button" data-action="summarize" data-scope="week">Summarize<\/button><div class="menu split-menu" data-menu="summary">/)
+  const off = askHtml('project', null, true)
+  assert.match(off, /data-scope="project" disabled>Summarize<\/button><div class="menu split-menu"><button class="menu-button" type="button" disabled/)
+  assert.ok(!off.includes('data-menu="summary"'), 'nothing to summarize: the ▾ stays shut')
+})
+
+test('while asking, the agent shows, and hovering offers Cancel in the same spot', () => {
+  assert.equal(
+    askingHtml('claude'),
+    '<button class="asking" type="button" data-action="cancel-summary" aria-label="Cancel: Asking claude…"><span class="asking-swap"><span class="asking-text">Asking claude…</span><span class="asking-cancel" aria-hidden="true">Cancel</span></span></button>'
+  )
+  assert.match(askingHtml(''), /<span class="asking-text">Asking…<\/span>/, 'before the worker names the agent')
+  assert.equal(askHtml('day', 'omp', false), askingHtml('omp'))
+  const card = cardHtml('Today', digest([fix]), { summary: null, asking: '', expanded: false }, { scope: 'day' })
+  assert.ok(card.includes('data-action="cancel-summary"') && !card.includes('data-action="summarize"'))
 })

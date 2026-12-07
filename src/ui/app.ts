@@ -1,7 +1,26 @@
 // Controller for the sidebar and the worklog tab: reads storage, paints view.ts and sends requests to the worker.
 import { LIVE_KEY, parseLives, type Live } from '../capture'
-import { AGENT_SETTING, dayKey, dayOf, DAYS_KEY, DEFAULT_SUMMARY_AGENT, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
-import { addDays, digest, NO_PROJECT, parsePending, parseSummary, PENDING_KEY, PENDING_MS, scopeDays, summaryKey, summaryName, weekDays, weekKey, type Pending, type Scope, type Summary } from '../summary'
+import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import {
+  addDays,
+  digest,
+  NO_PROJECT,
+  parsePending,
+  parseSummary,
+  parseTargets,
+  PENDING_KEY,
+  PENDING_MS,
+  scopeDays,
+  summaryKey,
+  summaryName,
+  weekDays,
+  weekKey,
+  type Pending,
+  type Scope,
+  type Summary,
+  type SummaryTarget,
+  type SummaryTargets
+} from '../summary'
 import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
 import { AGENT_BRIEF, guideHtml, guideNavHtml } from './guide'
 import { esc } from './html'
@@ -32,6 +51,7 @@ import {
   projectItems,
   projectListHtml,
   spanHtml,
+  summaryItems,
   themeButtonHtml,
   timeItems,
   timelineHtml,
@@ -145,10 +165,12 @@ export function startApp(mode: Mode): void {
   let lives: Live[] = []
   let pending: Pending[] = []
   let server: ServerInfo | null = null
-  let summaryAgent = DEFAULT_SUMMARY_AGENT
+  /** Where Summarize can run, as the worker said when the ▾ menu last opened. */
+  let targets: SummaryTargets | null = null
+  let targetsToken = 0
   /** Every project name the worker has seen, with when it was last seen. */
   let knownProjects: Record<string, number> = {}
-  /** Summaries asked for whose `pending` item has not arrived yet, by storage key. */
+  /** Summaries asked for whose `pending` item has not arrived yet, by storage key; `agent` is '' until the worker names it. */
   const asked = new Map<string, { agent: string; at: number }>()
   let loaded = false
   let now = Date.now()
@@ -357,6 +379,7 @@ export function startApp(mode: Mode): void {
     if (name === 'f-project') return projectItems(projectNames(), f)
     if (name === 'f-time') return timeItems(f, day === today, minuteOfDay(now, today))
     if (name === 'f-more') return moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
+    if (name === 'summary') return targets ? summaryItems(targets) : { items: [], current: [] }
     const entry = findEntry(currentId())
     if (name === 'entry' && entry) return entryMenuItems(entry, entryMenu, projectNames())
     return { items: [], current: [] }
@@ -418,7 +441,7 @@ export function startApp(mode: Mode): void {
     p.filters.hidden = !ever
     paint(p.filters, ever ? filtersHtml() : '', true)
     const whole = narrowed(ui.filter) ? 'Summary of the whole day' : null
-    paint(p.card, ever ? cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), { scope: 'day' }, whole) : '')
+    paint(p.card, ever ? cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), { scope: 'day', menu: listOf('summary') }, whole) : '', true)
     fitSummary(p.card)
     paint(p.live, liveHtml(workingView()))
     const timeline = !ever
@@ -441,7 +464,7 @@ export function startApp(mode: Mode): void {
     paint(j.views, viewsHtml(v))
     paint(j.filters, ever ? filtersHtml() : '', true)
     // Days of 2 or 3 have no stored summary to ask for.
-    paint(j.ask, v === 'days' && !scope ? '' : askHtml(scope?.scope ?? v, sv?.asking ?? null, !scope || (v === 'project' ? shown : all).length === 0))
+    paint(j.ask, v === 'days' && !scope ? '' : askHtml(scope?.scope ?? v, sv?.asking ?? null, !scope || (v === 'project' ? shown : all).length === 0, listOf('summary')), true)
     paint(j.live, liveHtml(workingView()))
     paint(j.month, monthHtml(month ?? monthOf(day), day, today, days))
     const facets: Facets = {
@@ -737,20 +760,61 @@ export function startApp(mode: Mode): void {
     else render()
   }
 
-  function summarize(): void {
+  /** Asks for the shown scope's summary: where the main click runs (no `target`), or where the ▾ menu picked. */
+  function summarize(target: SummaryTarget | null = null): void {
     const s = scopeNow()
     if (!s) return
     const key = summaryKey(s.scope, s.name)
-    asked.set(key, { agent: summaryAgent, at: Date.now() })
+    // The worker names the agent of the main click; a pick names its own.
+    const picked = target
+    const agent = picked?.kind === 'new' ? picked.agent : picked ? (targets?.sessions.find((t) => t.terminalId === picked.terminalId)?.agent ?? '') : ''
+    asked.set(key, { agent, at: Date.now() })
     render()
-    orca.plugin.request('summary.ask', { scope: s.scope, day, project: s.project }).then(
-      () => showError(null),
+    orca.plugin.request('summary.ask', { scope: s.scope, day, project: s.project, ...(target ? { target } : {}) }).then(
+      (result) => {
+        const named = record(result).agent
+        const local = asked.get(key)
+        if (local && typeof named === 'string') asked.set(key, { ...local, agent: named })
+        showError(null)
+        render()
+      },
       (error: unknown) => {
         asked.delete(key)
         fail(error)
         render()
       }
     )
+  }
+
+  /** Drops the shown scope's ask; whatever its agent still writes is not taken. */
+  function cancelSummary(): void {
+    const s = scopeNow()
+    if (!s) return
+    asked.delete(summaryKey(s.scope, s.name))
+    pending = pending.filter((p) => !(p.scope === s.scope && p.name === s.name))
+    render()
+    orca.plugin.request('summary.cancel', { scope: s.scope, name: s.name }).then(
+      () => showError(null),
+      (error: unknown) => {
+        fail(error)
+        after(loadPending())
+      }
+    )
+  }
+
+  /** The ▾ beside Summarize: opens once the worker has said where it can run, so the list never jumps. */
+  function toggleSummaryMenu(): void {
+    const token = ++targetsToken
+    if (menu?.name === 'summary') return toggleMenu('summary')
+    orca.plugin.request('summary.targets').then((value) => {
+      if (token !== targetsToken) return
+      targets = parseTargets(value)
+      if (!targets) return
+      const { items, current } = summaryItems(targets)
+      menu = { name: 'summary', active: items.findIndex((i) => current.includes(i.value)) }
+      render()
+      focusTrigger('summary')
+    }, fail)
   }
 
   // Menus
@@ -783,6 +847,16 @@ export function startApp(mode: Mode): void {
       menu = null
       pickFilter(name, value)
       focusTrigger(name)
+      return
+    }
+    if (name === 'summary') {
+      menu = null
+      const split = value.indexOf(':')
+      const kind = value.slice(0, split)
+      const id = value.slice(split + 1)
+      if (kind === 'session') summarize({ kind, terminalId: id })
+      else if (kind === 'new') summarize({ kind, agent: id })
+      else render()
       return
     }
     const entry = findEntry(currentId())
@@ -899,7 +973,8 @@ export function startApp(mode: Mode): void {
         render()
         break
       case 'menu':
-        toggleMenu(value)
+        if (value === 'summary') toggleSummaryMenu()
+        else toggleMenu(value)
         break
       case 'menu-pick':
         if (target.dataset.menu) pickMenu(target.dataset.menu, value)
@@ -935,6 +1010,9 @@ export function startApp(mode: Mode): void {
         area?.setSelectionRange(area.value.length, area.value.length)
         break
       }
+      case 'cancel-summary':
+        cancelSummary()
+        break
       case 'summarize':
         summarize()
         break
@@ -1091,11 +1169,6 @@ export function startApp(mode: Mode): void {
     if (value !== STALE) knownProjects = parseProjects(value)
   }
 
-  async function loadAgent(): Promise<void> {
-    const value = await orca.settings.get(AGENT_SETTING).catch(() => undefined)
-    summaryAgent = typeof value === 'string' && value ? value : DEFAULT_SUMMARY_AGENT
-  }
-
   const after = (job: Promise<void>): void => void job.then(ensure).then(render, fail)
 
   orca.storage.onDidChange(({ key }) => {
@@ -1114,9 +1187,6 @@ export function startApp(mode: Mode): void {
       else summaries.delete(key)
     }
   })
-  orca.settings.onDidChange(({ key }) => {
-    if (key === AGENT_SETTING) void loadAgent()
-  })
 
   // The clock's now, running work and the day rolling over.
   setInterval(() => {
@@ -1130,7 +1200,7 @@ export function startApp(mode: Mode): void {
   }, 30_000)
 
   async function start(): Promise<void> {
-    await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects(), loadAgent()])
+    await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects()])
     server ??= parseServer(await orca.plugin.request('server.info').catch(() => null))
     await ensure()
     loaded = true

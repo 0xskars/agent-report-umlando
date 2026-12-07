@@ -27,7 +27,6 @@ import {
   dayKey,
   DAYS_KEY,
   dayOf,
-  DEFAULT_SUMMARY_AGENT,
   InvalidInput,
   isDay,
   newEntry,
@@ -44,12 +43,18 @@ import {
 } from './model'
 import { PORT, serve } from './server'
 import {
+  AUTO_AGENT,
+  FALLBACK_AGENT,
   isScope,
+  logFile,
+  logText,
   NO_PROJECT,
   parsePending,
+  parseTarget,
   PENDING_KEY,
   PENDING_MS,
   scopeDays,
+  SUMMARY_AGENTS,
   summaryFile,
   summaryKey,
   summaryName,
@@ -57,7 +62,8 @@ import {
   summaryPrompt,
   weekDays,
   type Pending,
-  type Scope
+  type Scope,
+  type TargetSession
 } from './summary'
 
 export const VERSION = '0.1.3'
@@ -85,8 +91,8 @@ const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && O
 const PLACES_TTL_MS = 5000
 const STATUS_REFRESH_MS = 10 * 60_000
 
-/** Test seams: the port the MCP server takes (tests pass 0 for a free one), and how often a summary file is looked for. */
-export const options = { port: PORT, pollMs: 3000 }
+/** Test seams: the port the MCP server takes (tests pass 0 for a free one), how often an asked summary is looked for, and how long a launched session may stay done, or a new terminal unlisted, before its ask is dropped. */
+export const options = { port: PORT, pollMs: 3000, graceMs: 10_000 }
 
 let stopAll: (() => Promise<void>) | undefined
 
@@ -322,17 +328,23 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(LIVE_KEY, [...kept, step.live])
     })
 
-  orca.events.on('agent.status.changed', (event) =>
-    onStatus({
+  /** Terminals Umlando started for asked summaries, with when each reported done; null while it is not done. */
+  const launched = new Map<string, number | null>()
+
+  orca.events.on('agent.status.changed', (event) => {
+    const state = event.mainAgent?.state ?? event.state
+    const terminal = event.terminalId
+    if (terminal && launched.has(terminal)) launched.set(terminal, state === 'done' ? (launched.get(terminal) ?? Date.now()) : null)
+    return onStatus({
       paneKey: event.paneKey,
       workspaceId: event.workspaceListId ?? event.workspaceId,
-      state: event.mainAgent?.state ?? event.state,
+      state,
       outcome: event.mainAgent?.outcome,
       title: event.title,
       terminalId: event.terminalId,
       sessionId: event.sessionId
     }).catch((error: unknown) => orca.log(`Could not record an agent status: ${message(error)}`))
-  )
+  })
 
   orca.hooks.on('agent.tool.after', (event) => {
     if (!event.terminalId) return
@@ -347,61 +359,100 @@ export default function activate(orca: OrcaWorkerApi): void {
     }).catch((error: unknown) => orca.log(`Could not record a tool call: ${message(error)}`))
   })
 
-  // Summary files agents write: one poll chain per asked summary, by storage key.
-  const watchers = new Map<string, ReturnType<typeof setTimeout>>()
+  // Asked summaries: one poll chain each, by storage key; `terminalId` names a launched session followed for done.
+  const watchers = new Map<string, { timer: ReturnType<typeof setTimeout>; terminalId: string | null }>()
   const unwatch = (key: string): void => {
-    clearTimeout(watchers.get(key))
+    const watcher = watchers.get(key)
+    if (!watcher) return
+    clearTimeout(watcher.timer)
+    if (watcher.terminalId) launched.delete(watcher.terminalId)
     watchers.delete(key)
+  }
+
+  /** Deletes the work log file an ask wrote for its agent. */
+  const removeLog = async (asked: Pending): Promise<void> => {
+    if (asked.file) await unlink(logFile(asked.file)).catch(() => undefined)
+  }
+
+  /** Removes an asked summary's pending item, after `keep` (in the same turn), then its poll and log file; null when none was asked for, or (with `at`) it was asked again since. */
+  const takePending = async (scope: Scope, name: string, at?: number, keep?: (asked: Pending) => Promise<unknown>): Promise<Pending | null> => {
+    const asked = await serial(async () => {
+      const pending = await loadPending()
+      const found = pending.find((p) => p.scope === scope && p.name === name && (at === undefined || p.at === at))
+      if (!found) return null
+      await keep?.(found)
+      await orca.storage.set(PENDING_KEY, pending.filter((p) => p !== found))
+      return found
+    })
+    if (!asked) return null
+    unwatch(summaryKey(scope, name))
+    await removeLog(asked)
+    return asked
   }
 
   /** Stores an asked summary and drops its pending item; null when none was asked for, or (with `at`) it was asked again since. */
   const storeSummary = (scope: Scope, name: string, text: string, at?: number): Promise<Pending | null> =>
-    serial(async () => {
-      const pending = await loadPending()
-      const asked = pending.find((p) => p.scope === scope && p.name === name && (at === undefined || p.at === at))
-      if (!asked) return null
-      await orca.storage.set(summaryKey(scope, name), { scope, name, text: text.trim(), at: Date.now(), agent: asked.agent })
-      await orca.storage.set(PENDING_KEY, pending.filter((p) => p !== asked))
-      unwatch(summaryKey(scope, name))
-      return asked
-    })
+    takePending(scope, name, at, (asked) => orca.storage.set(summaryKey(scope, name), { scope, name, text: text.trim(), at: Date.now(), agent: asked.agent }))
 
-  /** Polls for the file an asked summary's agent writes, and takes it once its size holds between two polls. */
+  /** Polls for the file an asked summary's agent writes and takes it once its size holds between two polls; drops the ask when it times out, its terminal closes, or the session Umlando started for it is done and wrote nothing. */
   const watch = (asked: Pending): void => {
-    const file = asked.file
-    if (!file) return
+    const { file, terminalId, workspaceId } = asked
     const key = summaryKey(asked.scope, asked.name)
+    const follow = asked.launched ? terminalId : null
     unwatch(key)
+    if (follow) launched.set(follow, null)
     let size = -1
+    let seen = false
+    /** Takes the file as it is, when it holds text. */
+    const store = async (): Promise<boolean> => {
+      const text = file ? await readFile(file, 'utf8').catch(() => '') : ''
+      if (!text.trim()) return false
+      if (file && (await storeSummary(asked.scope, asked.name, text, asked.at))) await unlink(file).catch(() => undefined)
+      return true
+    }
+    /** Whether its agent can no longer answer: the session Umlando started is done, or the terminal is closed (or never showed). */
+    const gone = async (): Promise<boolean> => {
+      if (!terminalId || !workspaceId) return false
+      const doneAt = follow ? launched.get(follow) : null
+      if (typeof doneAt === 'number' && Date.now() - doneAt >= options.graceMs) return true
+      const listed = await orca.host.call('terminal.list', { workspaceId }).catch(() => null)
+      if (!listed) return false
+      if (listed.terminals.some((t) => t.id === terminalId)) {
+        seen = true
+        return false
+      }
+      return !listed.truncated && (seen || Date.now() - asked.at >= options.graceMs)
+    }
     const poll = async (): Promise<boolean> => {
-      if (Date.now() - asked.at >= PENDING_MS) return false
       if (!(await loadPending()).some((p) => p.scope === asked.scope && p.name === asked.name && p.at === asked.at)) return false
-      const now = await stat(file).then(
-        (s) => s.size,
-        () => -1
-      )
+      const now = file
+        ? await stat(file).then(
+            (s) => s.size,
+            () => -1
+          )
+        : -1
       const steady = now > 0 && now === size
       size = now
-      if (!steady) return true
-      const text = await readFile(file, 'utf8')
-      if (!text.trim()) return true
-      if (await storeSummary(asked.scope, asked.name, text, asked.at)) await unlink(file).catch(() => undefined)
+      if (steady && (await store())) return false
+      if (Date.now() - asked.at < PENDING_MS && !(await gone())) return true
+      // Nobody writes any more: a file left behind still counts.
+      if (!(await store())) await takePending(asked.scope, asked.name, asked.at)
       return false
     }
     const next = (): void => {
       const timer = setTimeout(() => {
         void poll()
           .catch((error: unknown) => {
-            orca.log(`Could not read a summary file: ${message(error)}`)
+            orca.log(`Could not follow an asked summary: ${message(error)}`)
             return true
           })
           .then((again) => {
-            if (watchers.get(key) !== timer) return
+            if (watchers.get(key)?.timer !== timer) return
             if (again) next()
-            else watchers.delete(key)
+            else unwatch(key)
           })
       }, options.pollMs)
-      watchers.set(key, timer)
+      watchers.set(key, { timer, terminalId: follow })
     }
     next()
   }
@@ -479,38 +530,108 @@ export default function activate(orca: OrcaWorkerApi): void {
     return list.find((p) => p.workspaceId === context.workspaceId) ?? list.find((p) => p.workspace === context.displayName && p.branch === context.branch) ?? null
   }
 
+  /** The focused workspace's agent sessions that have a terminal; `busy` while working or blocked, `at` when its state began. */
+  const sessionsHere = async (): Promise<(TargetSession & { at: number })[]> => {
+    const listed = await orca.host.call('agents.list').catch(() => null)
+    return (listed?.agents ?? []).flatMap((a) => {
+      if (!a.terminalId) return []
+      const agent = a.agent ?? agentFromTitle(a.title ?? undefined) ?? 'agent'
+      const title = (a.title && cleanTitle(a.title, agent, null)) || ''
+      return [{ terminalId: a.terminalId, agent, title, busy: a.state === 'working' || a.state === 'blocked', at: a.stateStartedAt }]
+    })
+  }
+
+  /** Where Summarize runs unless told: the idle session (done or waiting) whose state began last. */
+  const idleSession = <T extends TargetSession & { at: number }>(sessions: readonly T[]): T | null =>
+    sessions.filter((s) => !s.busy).sort((a, b) => b.at - a.at)[0] ?? null
+
+  /** The agent a new session starts with: the setting's, or with auto the agent of the newest logged entry that names one, else claude. */
+  const newSessionAgent = async (): Promise<string> => {
+    const setting = await orca.settings.get(AGENT_SETTING)
+    if (typeof setting === 'string' && setting && setting !== AUTO_AGENT) return setting
+    const days = Object.keys(parseDays(await orca.storage.get(DAYS_KEY))).sort().reverse().slice(0, 30)
+    for (const d of days) {
+      const agent = (await loadDay(d)).sort((a, b) => b.startedAt - a.startedAt).find((e) => e.agent)?.agent
+      if (agent) return agent
+    }
+    return FALLBACK_AGENT
+  }
+
+  orca.panels.handle('summary.targets', async () => {
+    const sessions = (await focusedPlace()) ? await sessionsHere() : []
+    const idle = idleSession(sessions)
+    const agent = await newSessionAgent()
+    return {
+      sessions: sessions.map(({ terminalId, agent, title, busy }) => ({ terminalId, agent, title, busy })),
+      auto: idle ? { kind: 'session', terminalId: idle.terminalId } : { kind: 'new', agent },
+      agents: [...new Set<string>([...SUMMARY_AGENTS, agent])]
+    }
+  })
+
   orca.panels.handle('summary.ask', async (input) => {
-    const { scope, day, project } = record(input)
+    const { scope, day, project, target } = record(input)
     if (!isScope(scope)) throw invalid('scope must be day, week or project')
     if (!isDay(day)) throw invalid('day must be a date such as 2026-12-05')
     if (scope === 'project' && typeof project !== 'string') throw invalid('a project summary needs project')
+    const picked = target === undefined || target === null ? null : parseTarget(target)
+    if (target != null && !picked) throw invalid('target must be { kind: "session", terminalId } or { kind: "new", agent }')
     const only = scope === 'project' ? (project as string) : null
     const entries = (await Promise.all(scopeDays(scope, day).map(loadDay))).flat().filter((e) => !only || (e.project ?? NO_PROJECT) === only)
     if (!entries.length) throw invalid('Nothing is logged there yet')
-    const setting = await orca.settings.get(AGENT_SETTING)
-    const agent = typeof setting === 'string' && setting ? setting : DEFAULT_SUMMARY_AGENT
+    const focused = await focusedPlace()
     const latest = [...entries].sort((a, b) => b.startedAt - a.startedAt).find((e) => e.workspaceId)
-    const place = (await focusedPlace()) ?? (latest ? await placeOf(latest.workspaceId) : null)
+    const place = focused ?? (latest ? await placeOf(latest.workspaceId) : null)
     if (!place) throw invalid('Open a workspace first: the summary agent starts in one')
+    // Sessions count only in the focused workspace, where the files go.
+    const sessions = focused && picked?.kind !== 'new' ? await sessionsHere() : []
+    let session: TargetSession | null = null
+    if (picked?.kind === 'session') {
+      session = sessions.find((s) => s.terminalId === picked.terminalId) ?? null
+      if (!session) throw invalid('That session is gone')
+      if (session.busy) throw invalid('That session is busy')
+    } else if (!picked) session = idleSession(sessions)
+    const agent = session?.agent ?? (picked?.kind === 'new' ? picked.agent : await newSessionAgent())
     const name = summaryName(scope, day, only)
     const root = place.path.replace(/[\\/]+$/, '')
     const file = `${root}/${SUMMARY_DIR}/${summaryFile(scope, name)}`
+    const log = logFile(file)
     await ensureIgnore(root)
     await mkdir(`${root}/${SUMMARY_DIR}`, { recursive: true })
     // A file left from an earlier ask would pass for the new summary.
     await unlink(file).catch(() => undefined)
-    await orca.host
-      .call('agent.launch', { workspaceId: place.workspaceId, agent, prompt: summaryPrompt(scope, name, scopeLabel(scope, day, only), entries, file) })
-      .catch((error: unknown) => {
-        throw Object.assign(new Error(`Could not start ${agent}: ${message(error)}`), { code: 'action_failed' })
-      })
-    const asked: Pending = { scope, name, at: Date.now(), agent, file }
-    await serial(async () => {
-      const pending = (await loadPending()).filter((p) => !(p.scope === scope && p.name === name) && p.file !== file)
-      await orca.storage.set(PENDING_KEY, [...pending, asked])
+    await writeFile(log, `${logText(entries)}\n`)
+    const prompt = summaryPrompt(scope, name, scopeLabel(scope, day, only), log, file)
+    const failed = async (what: string): Promise<never> => {
+      await unlink(log).catch(() => undefined)
+      throw Object.assign(new Error(what), { code: 'action_failed' })
+    }
+    let terminalId: string
+    if (session) {
+      terminalId = session.terminalId
+      const sent = await orca.host.call('terminal.sendText', { terminalId, text: prompt, enter: true }).catch((error: unknown) => failed(`Could not reach ${agent}: ${message(error)}`))
+      if (!sent.accepted) await failed(`Could not reach ${agent}: the session did not take the prompt`)
+    } else {
+      const started = await orca.host.call('agent.launch', { workspaceId: place.workspaceId, agent, prompt }).catch((error: unknown) => failed(`Could not start ${agent}: ${message(error)}`))
+      terminalId = started.terminalId
+    }
+    const asked: Pending = { scope, name, at: Date.now(), agent, file, terminalId, workspaceId: place.workspaceId, launched: !session }
+    const replaced = await serial(async () => {
+      const pending = await loadPending()
+      const old = (p: Pending): boolean => (p.scope === scope && p.name === name) || p.file === file
+      await orca.storage.set(PENDING_KEY, [...pending.filter((p) => !old(p)), asked])
+      return pending.filter(old)
     })
+    // The new log took the place of one at the same path.
+    for (const p of replaced) if (p.file !== file) await removeLog(p)
     watch(asked)
     return { agent, name }
+  })
+
+  orca.panels.handle('summary.cancel', async (input) => {
+    const { scope, name } = record(input)
+    if (!isScope(scope)) throw invalid('scope must be day, week or project')
+    if (typeof name !== 'string' || !name) throw invalid('name must be the asked summary, such as 2026-12-05')
+    return { cancelled: (await takePending(scope, name)) !== null }
   })
 
   orca.panels.handle('entry.open', async (input) => {
@@ -596,6 +717,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const pending = await loadPending()
     const fresh = pending.filter((p) => now - p.at < PENDING_MS)
     if (fresh.length !== pending.length) await orca.storage.set(PENDING_KEY, fresh)
+    for (const p of pending) if (!fresh.includes(p)) await removeLog(p)
     for (const p of fresh) watch(p)
   }).catch((error: unknown) => orca.log(`Could not tidy open spans: ${message(error)}`))
 
@@ -616,7 +738,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   stopAll = async () => {
     clearInterval(timer)
-    for (const t of watchers.values()) clearTimeout(t)
+    for (const w of watchers.values()) clearTimeout(w.timer)
     watchers.clear()
     await (await listening)?.close()
   }

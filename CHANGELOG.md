@@ -4,14 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **▾** beside **Summarize**, on the panel's day card and in the large view's top bar: pick another agent session of the focused workspace (busy ones are shown but can't be picked), or start a new one of claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid.
+- Hover **Asking…** and click **Cancel** to stop waiting for a summary; the agent's terminal stays open.
+
 ### Changed
 
-- **Summary agent** defaults to omp, which Summarize starts in a terminal of the focused workspace; claude, codex, opencode, pi, copilot and amp stay available in Settings.
+- **Summarize** runs in the session you are in: the focused workspace's agent that went idle last gets the request as one line, and reads the log from a file in `.umlando/summaries/`. With no idle agent there, it starts a new session. **Asking…** names the agent that got it.
+- **Summary agent** now picks only the agent a new session starts with. Its new default, **Auto**, takes the agent of your newest logged entry, else claude; gemini, cursor and droid join the list.
 - `.umlando/.gitignore` now keeps everything in `.umlando/` out of git; one written by an older version is updated on its own.
 
 ### Fixed
 
 - Summarize opened an agent you may not be signed in to, and only agents given the `umlando` MCP server could send a summary back. The agent now writes it to `.umlando/summaries/` in the workspace, and Umlando picks it up from there; the `summary` tool still works, and summaries asked for before a restart still arrive.
+- **Asking…** no longer hangs after the agent's terminal closes, or after a session Umlando started finishes without writing a summary.
 
 ## [0.1.3] - 2026-12-07
 

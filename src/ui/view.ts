@@ -1,6 +1,6 @@
 // Pure HTML builders for the sidebar and the worklog tab; app.ts paints them and wires the events.
 import { colorSlot, KINDS, matches, NO_FILTER, parseFilter, record, STATUSES, type Entry, type Filter, type TimeRange } from '../model'
-import { digestLine, duration, NO_PROJECT, type Digest, type ProjectDigest, type Summary } from '../summary'
+import { digestLine, duration, NO_PROJECT, type Digest, type ProjectDigest, type Summary, type SummaryTargets } from '../summary'
 import { clockTime, dayLabel, hourRange, isSpan, minuteOfDay, monthGrid, monthTitle, SPANS, timeOf, type Span, type StripDay } from './calendar'
 import { esc } from './html'
 import { plainText, renderMarkdown, shortUrl } from './markdown'
@@ -26,8 +26,8 @@ const COPIED_ICON = icon('<path d="M3.5 8.4 6.6 11.5 12.5 4.8"/>')
 
 // Menus
 
-/** `mark`: trusted HTML before the label; `divider`: a hairline above it; `danger`: a destructive action; `disabled`: shown, not pickable. */
-export type MenuItem = { value: string; label: string; group?: string; hint?: string; mark?: string; divider?: boolean; danger?: boolean; disabled?: boolean }
+/** `mark`: trusted HTML before the label; `divider`: a hairline above it; `danger`: a destructive action; `disabled`: shown, not pickable; `note`: a muted line in place of a row (give it `disabled` too). */
+export type MenuItem = { value: string; label: string; group?: string; hint?: string; mark?: string; divider?: boolean; danger?: boolean; disabled?: boolean; note?: boolean }
 
 /** A floating listbox; `current`: the ticked values; `active`: the keyboard-highlighted index, -1 for none. */
 export function menuListHtml(name: string, items: readonly MenuItem[], current: readonly string[], active: number, empty = ''): string {
@@ -36,6 +36,7 @@ export function menuListHtml(name: string, items: readonly MenuItem[], current: 
   const rows = items.map((item, i) => {
     const heading = item.group && item.group !== group ? `<div class="menu-group" role="presentation">${esc(item.group)}</div>` : ''
     group = item.group
+    if (item.note) return `${heading}<div class="menu-empty" role="presentation">${esc(item.label)}</div>`
     const on = current.includes(item.value)
     const mark = marked ? `<span class="menu-mark" aria-hidden="true">${item.mark ?? ''}</span>` : ''
     const hint = item.hint ? `<span class="menu-hint">${esc(item.hint)}</span>` : ''
@@ -155,8 +156,31 @@ export function weekStripHtml(strip: readonly StripDay[], today: string): string
     .join('')
 }
 
-/** A summary card's state: the stored summary, the agent asked for one, and whether long text shows whole. */
+/** A summary card's state: the stored summary, the agent asked for one ('' until the worker names it), and whether long text shows whole. */
 export type SummaryView = { summary: Summary | null; asking: string | null; expanded: boolean }
+
+/** Who is writing the summary; hovering turns it into Cancel in the same spot. */
+export function askingHtml(agent: string): string {
+  const text = agent ? `Asking ${esc(agent)}…` : 'Asking…'
+  return `<button class="asking" type="button" data-action="cancel-summary" aria-label="Cancel: ${text}"><span class="asking-swap"><span class="asking-text">${text}</span><span class="asking-cancel" aria-hidden="true">Cancel</span></span></button>`
+}
+
+/** The ▾ menu beside Summarize: the focused workspace's sessions (busy ones shown, not pickable), then agents to start a new session with; the main click's choice is ticked. */
+export function summaryItems(t: SummaryTargets): MenuState {
+  const here: MenuItem[] = t.sessions.length
+    ? t.sessions.map((s) => ({ value: `session:${s.terminalId}`, label: s.title ? `${s.agent} · ${s.title}` : s.agent, group: 'This session', hint: s.busy ? 'busy' : undefined, disabled: s.busy }))
+    : [{ value: '', label: 'No agent here; pick one to start', group: 'This session', disabled: true, note: true }]
+  const fresh = t.agents.map((a) => ({ value: `new:${a}`, label: a, group: 'New session' }))
+  return { items: [...here, ...fresh], current: [t.auto.kind === 'session' ? `session:${t.auto.terminalId}` : `new:${t.auto.agent}`] }
+}
+
+/** Summarize and its ▾: `button` runs where the main click would; the menu (`list` while open) picks another session or a new one. */
+function splitHtml(button: string, list: string | null, disabled: boolean, className: string): string {
+  const more = disabled
+    ? `<div class="menu split-menu"><button class="menu-button" type="button" disabled aria-label="Summarize in another session">${CHEVRON_ICON}</button></div>`
+    : menuHtml('summary', '', list, { className: 'split-menu', ariaLabel: 'Summarize in another session', title: 'Pick a session or start one' })
+  return `<span class="split ${className}">${button}${more}</span>`
+}
 
 /** Each project's latest title, for a day nobody summarized yet. */
 const gist = (digest: Digest): string =>
@@ -165,13 +189,14 @@ const gist = (digest: Digest): string =>
     .map((p) => (p.name === NO_PROJECT ? p.titles[0] : `${p.name}: ${p.titles[0]}`))
     .join(' · ')
 
-/** Eyebrow, the digest line (of what the filters keep), then the agent's summary (clamped) or one muted line; `ask` adds the Summarize link. `whole`: set while filters narrow the digest, it says the stored summary covers more, e.g. "Summary of the whole day". */
-export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: { scope: string } | null, whole: string | null = null): string {
-  const link = s.asking
-    ? `<span class="asking">Asking ${esc(s.asking)}…</span>`
-    : ask && digest.entries
-      ? `<button class="link" type="button" data-action="summarize" data-scope="${esc(ask.scope)}">Summarize</button>`
-      : ''
+/** Eyebrow, the digest line (of what the filters keep), then the agent's summary (clamped) or one muted line; `ask` adds the Summarize link and its ▾ (`menu`: its open list). `whole`: set while filters narrow the digest, it says the stored summary covers more, e.g. "Summary of the whole day". */
+export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: { scope: string; menu?: string | null } | null, whole: string | null = null): string {
+  const link =
+    s.asking !== null
+      ? askingHtml(s.asking)
+      : ask && digest.entries
+        ? splitHtml(`<button class="link" type="button" data-action="summarize" data-scope="${esc(ask.scope)}">Summarize</button>`, ask.menu ?? null, false, 'is-link')
+        : ''
   const note = s.summary && whole ? `<p class="sum-note">${esc(whole)}</p>` : ''
   const body = s.summary
     ? `${note}<div class="sum${s.expanded ? ' is-open' : ''}"><div class="md sum-text">${renderMarkdown(s.summary.text)}</div></div><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>`
@@ -553,10 +578,10 @@ export const spanHtml = (span: Span): string =>
     'is-quiet'
   )
 
-/** The tab's Summarize button for the shown scope, or who is writing it. */
-export function askHtml(scope: string, asking: string | null, disabled: boolean): string {
-  if (asking) return `<span class="asking">Asking ${esc(asking)}…</span>`
-  return `<button class="btn is-accent" type="button" data-action="summarize" data-scope="${esc(scope)}"${disabled ? ' disabled' : ''}>Summarize</button>`
+/** The tab's Summarize button and its ▾ for the shown scope (`menu`: its open list), or who is writing it. */
+export function askHtml(scope: string, asking: string | null, disabled: boolean, menu: string | null = null): string {
+  if (asking !== null) return askingHtml(asking)
+  return splitHtml(`<button class="btn is-accent" type="button" data-action="summarize" data-scope="${esc(scope)}"${disabled ? ' disabled' : ''}>Summarize</button>`, menu, disabled, 'is-btn')
 }
 
 /** The center's title with arrows; `title` and `controls` (before the arrows) are trusted HTML. */

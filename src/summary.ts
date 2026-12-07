@@ -133,16 +133,54 @@ export const PENDING_KEY = 'pending'
 /** An asked summary that has not arrived after this long is dropped. */
 export const PENDING_MS = 15 * 60_000
 
-/** `file`: the absolute path the agent writes to; null for items stored before agents wrote files. */
-export type Pending = { scope: Scope; name: string; at: number; agent: string; file: string | null }
+/** `file`: the absolute path the agent writes to, null for items stored before agents wrote files; `terminalId` and `workspaceId`: where it was asked, null for older items; `launched`: Umlando started that session for it. */
+export type Pending = { scope: Scope; name: string; at: number; agent: string; file: string | null; terminalId: string | null; workspaceId: string | null; launched: boolean }
+
+const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
 export function parsePending(value: unknown): Pending[] {
   return (Array.isArray(value) ? value : []).flatMap((item) => {
     const v = record(item)
     return isScope(v.scope) && typeof v.name === 'string' && typeof v.at === 'number' && typeof v.agent === 'string'
-      ? [{ scope: v.scope, name: v.name, at: v.at, agent: v.agent, file: typeof v.file === 'string' && v.file ? v.file : null }]
+      ? [{ scope: v.scope, name: v.name, at: v.at, agent: v.agent, file: text(v.file), terminalId: text(v.terminalId), workspaceId: text(v.workspaceId), launched: v.launched === true }]
       : []
   })
+}
+
+/** The work log file an asked agent reads, beside the summary file it writes: `day-2026-12-05.log.md`. */
+export const logFile = (file: string): string => file.replace(/\.md$/, '.log.md')
+
+/** The setting value that picks the new session's agent from the log. */
+export const AUTO_AGENT = 'auto'
+/** The agent a new session starts with when nothing logged names one. */
+export const FALLBACK_AGENT = 'claude'
+/** Agents the ▾ menu offers for a new session. */
+export const SUMMARY_AGENTS = ['claude', 'codex', 'omp', 'opencode', 'pi', 'gemini', 'copilot', 'amp', 'cursor', 'droid'] as const
+
+/** Where Summarize runs: an agent session already open, or a new one of an agent. */
+export type SummaryTarget = { kind: 'session'; terminalId: string } | { kind: 'new'; agent: string }
+export type TargetSession = { terminalId: string; agent: string; title: string; busy: boolean }
+/** What the ▾ menu lists: the focused workspace's sessions, where the main click runs, and agents to start. */
+export type SummaryTargets = { sessions: TargetSession[]; auto: SummaryTarget; agents: string[] }
+
+/** A target from a request; null when it names none, or names it wrong. */
+export function parseTarget(value: unknown): SummaryTarget | null {
+  const v = record(value)
+  if (v.kind === 'session' && text(v.terminalId)) return { kind: 'session', terminalId: v.terminalId as string }
+  if (v.kind === 'new' && text(v.agent) && v.agent !== AUTO_AGENT) return { kind: 'new', agent: v.agent as string }
+  return null
+}
+
+export function parseTargets(value: unknown): SummaryTargets | null {
+  const v = record(value)
+  const auto = parseTarget(v.auto)
+  if (!auto || !Array.isArray(v.sessions) || !Array.isArray(v.agents)) return null
+  const sessions = v.sessions.flatMap((item) => {
+    const s = record(item)
+    const id = text(s.terminalId)
+    return id ? [{ terminalId: id, agent: text(s.agent) ?? 'agent', title: typeof s.title === 'string' ? s.title : '', busy: s.busy === true }] : []
+  })
+  return { sessions, auto, agents: v.agents.filter((a): a is string => Boolean(text(a))) }
 }
 
 const time = (ms: number): string => {
@@ -166,15 +204,13 @@ export function logText(entries: readonly Entry[]): string {
     .join('\n')
 }
 
-/** What the Summarize button asks an agent to do; `file` is the absolute path it writes to. */
-export function summaryPrompt(scope: Scope, name: string, label: string, entries: readonly Entry[], file: string): string {
-  return [
-    `Summarize this work log for ${label} in short markdown: what got done per project, where things stand, and what is still open.`,
-    'Be brief and concrete; no preamble.',
-    `When done, write your markdown summary to the file ${file}, creating its folder if needed. Do not change any other files.`,
-    `If you have the umlando MCP server, you may instead call the umlando MCP tool \`summary\` once with scope "${scope}", name "${name}" and your markdown as text.`,
-    'Then stop.',
-    '',
-    logText(entries)
-  ].join('\n')
+/** What Summarize sends an agent, on one line: `log` is the absolute path of the work log to read, `file` the absolute path to write. */
+export function summaryPrompt(scope: Scope, name: string, label: string, log: string, file: string): string {
+  const line = [
+    `Summarize the work log in ${log} for ${label} in short markdown, per project: what got done, where things stand and what is still open; be brief, no preamble.`,
+    `Write it to ${file} and change no other files;`,
+    `if you have the umlando MCP tool \`summary\`, you may call it once with scope "${scope}" and name "${name}" instead.`,
+    'Then stop.'
+  ].join(' ')
+  return line.replace(/[\r\n]+/g, ' ')
 }

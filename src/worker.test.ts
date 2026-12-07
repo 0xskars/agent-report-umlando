@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { LIVE_KEY, parseLives } from './capture'
 import { dayKey, dayOf, parseEntries, PROJECTS_KEY, type Entry } from './model'
-import { parsePending, parseSummary, PENDING_KEY, SUMMARY_DIR, summaryFile, summaryKey } from './summary'
+import { logFile, parsePending, parseSummary, PENDING_KEY, PENDING_MS, SUMMARY_DIR, summaryFile, summaryKey, summaryName } from './summary'
 import * as workerModule from './worker'
 
 let worker: TestWorker | undefined
@@ -13,21 +13,28 @@ afterEach(() => worker?.deactivate())
 
 const WORKSPACE = { id: 'ws-web', kind: 'worktree', name: 'acme-web', project: 'acme/web', projectId: 'p1', path: '/nonexistent/acme-web', branch: 'fix/login', hostId: 'local' }
 
-/** `path` puts the focused workspace in a real folder; `storage` is what the worker finds on start. */
-type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[]; path?: string; storage?: Record<string, JsonValue> }
+/** `path` puts the focused workspace in a real folder; `storage` is what the worker finds on start; `agents` are the focused workspace's sessions; `terminals` the ids `terminal.list` names, changed as a test goes. */
+type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[]; path?: string; storage?: Record<string, JsonValue>; agents?: Record<string, unknown>[]; terminals?: Set<string> }
+
+const BUSY = { terminalId: 't1', title: 'claude', agent: 'claude', state: 'working', stateStartedAt: 0 }
 
 async function mount(settings: Record<string, boolean | string> = {}, extra: Extra = {}): Promise<TestWorker> {
   workerModule.options.port = 0
   workerModule.options.pollMs = 5
+  workerModule.options.graceMs = 20
+  const agents = extra.agents ?? [BUSY]
+  const terminals = extra.terminals ?? new Set(['t9', ...agents.flatMap((a) => (typeof a.terminalId === 'string' ? [a.terminalId] : []))])
   const host = mockHost({
     settings,
     storage: extra.storage,
     results: {
       'workspace.list': { workspaces: [{ ...WORKSPACE, path: extra.path ?? WORKSPACE.path }, ...(extra.workspaces ?? [])], truncated: false },
       'workspace.readContext': { workspaceId: 'ws-web', branch: 'fix/login', displayName: 'acme-web', terminals: [] },
-      'agents.list': { agents: [{ terminalId: 't1', title: 'claude', agent: 'claude', state: 'working', stateStartedAt: 0 }] },
+      'agents.list': { agents },
       'agent.listSessions': { sessions: extra.sessions ?? [], truncated: false },
       'agent.launch': { terminalId: 't9' },
+      'terminal.list': () => ({ terminals: [...terminals].map((id) => ({ id })), truncated: false }),
+      'terminal.sendText': { accepted: true },
       'statusBar.update': { ok: true }
     }
   })
@@ -135,35 +142,46 @@ async function until(check: () => boolean | Promise<boolean>, what: string): Pro
   assert.fail(`timed out: ${what}`)
 }
 
-test('Summarize starts omp by default, and the file it writes in the workspace becomes the summary', async () => {
+/** A refusal the panel can show: invalid_params, saying what `pattern` matches. */
+const refused =
+  (pattern: RegExp) =>
+  (e: unknown): boolean =>
+    e instanceof Error && 'code' in e && e.code === 'invalid_params' && pattern.test(e.message)
+
+test('with no idle session, Summarize starts the newest entry’s agent; the file it writes becomes the summary and both files go', async () => {
   const root = await tempFolder()
   try {
     const w = await mount({}, { path: root })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     const asked = (await w.request('summary.ask', { scope: 'day', day })) as { agent: string; name: string }
-    assert.deepEqual(asked, { agent: 'omp', name: day })
+    assert.deepEqual(asked, { agent: 'claude', name: day })
     const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
+    const log = logFile(file)
     const [launch] = w.host.callsOf('agent.launch') as { workspaceId: string; agent: string; prompt: string }[]
-    assert.deepEqual([launch!.workspaceId, launch!.agent], ['ws-web', 'omp'])
-    assert.ok(launch!.prompt.includes(file), 'the prompt names the file')
-    assert.match(launch!.prompt, /Fix login redirect/)
+    assert.deepEqual([launch!.workspaceId, launch!.agent], ['ws-web', 'claude'])
+    assert.ok(launch!.prompt.includes(file) && launch!.prompt.includes(log), 'the prompt names both files')
+    assert.ok(!/[\r\n]/.test(launch!.prompt), 'one line')
+    assert.match(await readFile(log, 'utf8'), /Fix login redirect/)
+    assert.deepEqual(w.host.callsOf('terminal.sendText'), [])
     assert.equal(await readFile(`${root}/.umlando/.gitignore`, 'utf8'), '# Umlando: the worklog tab and summary files here stay out of git.\n*\n')
-    assert.deepEqual(parsePending(w.host.data().storage[PENDING_KEY]).map((p) => p.file), [file])
-
+    const [pending] = parsePending(w.host.data().storage[PENDING_KEY])
+    assert.deepEqual([pending?.file, pending?.terminalId, pending?.workspaceId, pending?.launched], [file, 't9', 'ws-web', true])
     // A file no summary was asked for stays where it is.
     const stray = `${root}/${SUMMARY_DIR}/${summaryFile('week', '2026-W01')}`
     await writeFile(stray, '## Not asked for\n')
     await writeFile(file, '## Done\n- Login fixed\n')
     await until(() => w.host.data().storage[summaryKey('day', day)] !== undefined, 'the summary is stored')
     const stored = parseSummary(w.host.data().storage[summaryKey('day', day)])
-    assert.deepEqual([stored?.text, stored?.agent], ['## Done\n- Login fixed', 'omp'])
+    assert.deepEqual([stored?.text, stored?.agent], ['## Done\n- Login fixed', 'claude'])
     assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
-    await until(async () => !(await exists(file)), 'the summary file is removed')
+    await until(async () => !(await exists(file)) && !(await exists(log)), 'the summary and log files are removed')
     assert.ok(await exists(stray), 'the stray file is left alone')
     assert.equal(w.host.data().storage[summaryKey('week', '2026-W01')], undefined)
 
-    await assert.rejects(w.request('summary.ask', { scope: 'day', day: '2020-01-01' }), (e: unknown) => e instanceof Error && 'code' in e && e.code === 'invalid_params')
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day: '2020-01-01' }), refused(/Nothing is logged/))
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day, target: { kind: 'new', agent: 'auto' } }), refused(/target must be/))
+    assert.deepEqual(w.refusals, [])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -190,6 +208,7 @@ test('the summary tool still saves an asked summary first, and a file written af
     const stored = parseSummary(w.host.data().storage[key])
     assert.deepEqual([stored?.text, stored?.agent], ['## Done\n- Login fixed', 'claude'])
     assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
+    assert.ok(!(await exists(logFile(`${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`))), 'the log file goes with the ask')
 
     // Ten polls' time: a file written after the tool answered is never read.
     const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
@@ -216,6 +235,124 @@ test('after a restart, the worker still looks for the file of a summary it was a
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+/** The focused workspace's sessions: one working, two idle (t3 went idle last), one with no terminal, one blocked. */
+const SESSIONS = [
+  { terminalId: 't1', title: '✳ Fix login redirect', agent: 'claude', state: 'working', stateStartedAt: 300 },
+  { terminalId: 't2', title: 'codex', agent: 'codex', state: 'done', stateStartedAt: 100 },
+  { terminalId: 't3', title: 'π - Research the API', agent: 'omp', state: 'waiting', stateStartedAt: 200 },
+  { terminalId: null, title: 'chat', agent: 'omp', state: 'done', stateStartedAt: 400 },
+  { terminalId: 't4', title: 'gemini', agent: 'gemini', state: 'blocked', stateStartedAt: 500 }
+]
+
+test('Summarize runs in the session you are in: the newest idle one gets one line and Enter; ▾ lists the rest', async () => {
+  const root = await tempFolder()
+  try {
+    const w = await mount({}, { path: root, agents: SESSIONS })
+    await w.emit('agent.status.changed', status('working'))
+    const day = dayOf(Date.now())
+    assert.deepEqual(await w.request('summary.targets'), {
+      sessions: [
+        { terminalId: 't1', agent: 'claude', title: 'Fix login redirect', busy: true },
+        { terminalId: 't2', agent: 'codex', title: '', busy: false },
+        { terminalId: 't3', agent: 'omp', title: 'Research the API', busy: false },
+        { terminalId: 't4', agent: 'gemini', title: '', busy: true }
+      ],
+      auto: { kind: 'session', terminalId: 't3' },
+      agents: ['claude', 'codex', 'omp', 'opencode', 'pi', 'gemini', 'copilot', 'amp', 'cursor', 'droid']
+    })
+
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'omp', name: day })
+    const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
+    const log = logFile(file)
+    const [sent] = w.host.callsOf('terminal.sendText') as { terminalId: string; text: string; enter: boolean }[]
+    assert.deepEqual([sent?.terminalId, sent?.enter], ['t3', true])
+    assert.ok(!/[\r\n]/.test(sent!.text) && sent!.text.includes(log) && sent!.text.includes(file), 'one line naming both files')
+    assert.match(await readFile(log, 'utf8'), /Fix login redirect/)
+    assert.deepEqual(w.host.callsOf('agent.launch'), [])
+    const [pending] = parsePending(w.host.data().storage[PENDING_KEY])
+    assert.deepEqual([pending?.agent, pending?.terminalId, pending?.launched], ['omp', 't3', false])
+
+    // A busy or gone session is refused; a picked idle one or a picked agent is used.
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't1' } }), refused(/That session is busy/))
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't7' } }), refused(/That session is gone/))
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't2' } }), { agent: 'codex', name: day })
+    assert.equal((w.host.callsOf('terminal.sendText').at(-1) as { terminalId: string }).terminalId, 't2')
+    assert.deepEqual(await w.request('summary.ask', { scope: 'week', day, target: { kind: 'new', agent: 'cursor' } }), { agent: 'cursor', name: summaryName('week', day) })
+    assert.deepEqual((w.host.callsOf('agent.launch') as { agent: string }[]).map((l) => l.agent), ['cursor'])
+    assert.deepEqual(parsePending(w.host.data().storage[PENDING_KEY]).map((p) => [p.name, p.terminalId]), [
+      [day, 't2'],
+      [summaryName('week', day), 't9']
+    ])
+    assert.deepEqual(w.refusals, [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('with no idle session, auto starts the agent of the newest logged entry that names one, else claude', async () => {
+  const root = await tempFolder()
+  try {
+    const w = await mount({}, { path: root, agents: [{ ...BUSY, agent: 'codex', title: 'codex' }] })
+    const day = dayOf(Date.now())
+    await call(await endpoint(w), 'report', { title: 'Plan the release', cwd: root })
+    assert.deepEqual(((await w.request('summary.targets')) as { auto: unknown }).auto, { kind: 'new', agent: 'claude' })
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'claude', name: day })
+
+    await w.emit('agent.status.changed', status('working'))
+    assert.deepEqual(((await w.request('summary.targets')) as { auto: unknown }).auto, { kind: 'new', agent: 'codex' })
+    assert.deepEqual(await w.request('summary.ask', { scope: 'week', day }), { agent: 'codex', name: summaryName('week', day) })
+    assert.deepEqual((w.host.callsOf('agent.launch') as { agent: string }[]).map((l) => l.agent), ['claude', 'codex'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an ask whose terminal closes, or whose launched session is done without writing, is dropped with its log; Cancel drops one too', async () => {
+  const root = await tempFolder()
+  try {
+    const terminals = new Set(['t1', 't9'])
+    const w = await mount({}, { path: root, terminals })
+    await w.emit('agent.status.changed', status('working'))
+    const day = dayOf(Date.now())
+    const log = logFile(`${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`)
+    const asking = (): number => parsePending(w.host.data().storage[PENDING_KEY]).length
+
+    await w.request('summary.ask', { scope: 'day', day })
+    await until(() => w.host.callsOf('terminal.list').length > 0, 'its terminal is looked for')
+    terminals.delete('t9')
+    await until(() => asking() === 0, 'a closed terminal drops the ask')
+    assert.ok(!(await exists(log)), 'and its log file')
+    assert.equal(w.host.data().storage[summaryKey('day', day)], undefined)
+
+    terminals.add('t9')
+    await w.request('summary.ask', { scope: 'day', day })
+    await w.emit('agent.status.changed', status('done', { paneKey: 'pane-9', terminalId: 't9', title: 'claude' }))
+    await until(() => asking() === 0, 'a launched session done without a summary drops the ask')
+    assert.ok(!(await exists(log)))
+
+    await w.request('summary.ask', { scope: 'day', day })
+    assert.ok(await exists(log))
+    assert.deepEqual(await w.request('summary.cancel', { scope: 'day', name: day }), { cancelled: true })
+    assert.equal(asking(), 0)
+    assert.ok(!(await exists(log)), 'Cancel deletes the log file')
+    assert.deepEqual(await w.request('summary.cancel', { scope: 'day', name: day }), { cancelled: false })
+    assert.deepEqual(w.host.callsOf('terminal.close'), [], 'no terminal is closed')
+    assert.deepEqual(w.refusals, [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('asks stored before terminals were named still time out; one still due keeps waiting', async () => {
+  const day = dayOf(Date.now())
+  const stale = { scope: 'week', name: '2026-W01', at: Date.now() - PENDING_MS - 1000, agent: 'omp' }
+  const due = { scope: 'day', name: day, at: Date.now(), agent: 'omp', file: null }
+  const w = await mount({}, { storage: { [PENDING_KEY]: [stale, due] } })
+  await until(() => parsePending(w.host.data().storage[PENDING_KEY]).length === 1, 'the stale ask is dropped')
+  await pause(30)
+  assert.deepEqual(parsePending(w.host.data().storage[PENDING_KEY]).map((p) => p.name), [day], 'with no terminal, nothing says its agent is gone')
 })
 
 test('panels edit and remove entries, and are told what is wrong', async () => {

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { newEntry } from './model'
-import { addDays, digest, digestLine, duration, parsePending, scopeDays, summaryFile, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
+import { addDays, digest, digestLine, duration, logFile, logText, parsePending, parseTarget, parseTargets, scopeDays, summaryFile, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
 
 const at = (h: number, m = 0): number => new Date(2026, 11, 5, h, m).getTime()
 const MIN = 60_000
@@ -47,14 +47,31 @@ test('each scope names its days and its stored summary', () => {
   assert.equal(summaryName('project', '2026-12-05', 'acme/web'), 'acme/web@2026-12-05')
 })
 
-test('the summary prompt names the file to write, the optional tool with its scope and name, and carries the log', () => {
+test('the summary prompt is one line: the log file to read, the file to write, and the optional tool with its scope and name', () => {
   const file = '/work/acme-web/.umlando/summaries/day-2026-12-05.md'
-  const prompt = summaryPrompt('day', '2026-12-05', 'Saturday 5 December 2026', entries, file)
-  assert.ok(prompt.includes(`write your markdown summary to the file ${file}`))
-  assert.match(prompt, /Do not change any other files\./)
-  assert.match(prompt, /may instead call the umlando MCP tool `summary` once with scope "day", name "2026-12-05"/)
-  assert.match(prompt, /- 2026-12-05 09:00 Fix login \(acme\/web, claude, fix, done\)/)
-  assert.match(prompt, /next: Load test/)
+  const log = logFile(file)
+  assert.equal(log, '/work/acme-web/.umlando/summaries/day-2026-12-05.log.md')
+  const prompt = summaryPrompt('day', '2026-12-05', 'Saturday 5 December 2026', log, file)
+  assert.ok(!/[\r\n]/.test(prompt), 'a terminal gets it as one line')
+  assert.ok(prompt.includes(`Summarize the work log in ${log} for Saturday 5 December 2026 in short markdown`))
+  assert.ok(prompt.includes(`Write it to ${file} and change no other files;`))
+  assert.match(prompt, /call it once with scope "day" and name "2026-12-05" instead\. Then stop\.$/)
+  assert.ok(!summaryPrompt('project', 'acme/web@2026-12-05', 'acme/web\nover the 14 days', log, file).includes('\n'), 'a label never breaks the line')
+  const text = logText(entries)
+  assert.match(text, /- 2026-12-05 09:00 Fix login \(acme\/web, claude, fix, done\)/)
+  assert.match(text, /next: Load test/)
+})
+
+test('targets: a session by terminal or a new session of an agent; auto is a setting, not an agent', () => {
+  assert.deepEqual(parseTarget({ kind: 'session', terminalId: 't1' }), { kind: 'session', terminalId: 't1' })
+  assert.deepEqual(parseTarget({ kind: 'new', agent: 'codex' }), { kind: 'new', agent: 'codex' })
+  for (const bad of [{ kind: 'session' }, { kind: 'new', agent: '' }, { kind: 'new', agent: 'auto' }, 'claude', null]) assert.equal(parseTarget(bad), null, JSON.stringify(bad))
+  assert.deepEqual(parseTargets({ sessions: [{ terminalId: 't1', agent: 'claude', title: 'Fix login', busy: true }, { agent: 'x' }], auto: { kind: 'new', agent: 'claude' }, agents: ['claude', ''] }), {
+    sessions: [{ terminalId: 't1', agent: 'claude', title: 'Fix login', busy: true }],
+    auto: { kind: 'new', agent: 'claude' },
+    agents: ['claude']
+  })
+  assert.equal(parseTargets({ sessions: [], agents: [] }), null)
 })
 
 test('summary files have safe names for every scope', () => {
@@ -66,10 +83,13 @@ test('summary files have safe names for every scope', () => {
   assert.equal(summaryFile('day', '…'), 'day-none.md')
 })
 
-test('pending summaries stored before agents wrote files stay readable', () => {
+test('pending summaries stored before agents wrote files, or before they named a terminal, stay readable', () => {
   const old = { scope: 'day', name: '2026-12-05', at: 1, agent: 'claude' }
-  assert.deepEqual(parsePending([old, { ...old, file: '/w/.umlando/summaries/day-2026-12-05.md' }, { scope: 'year' }]), [
-    { ...old, file: null },
-    { ...old, file: '/w/.umlando/summaries/day-2026-12-05.md' }
+  const file = '/w/.umlando/summaries/day-2026-12-05.md'
+  const none = { terminalId: null, workspaceId: null, launched: false }
+  assert.deepEqual(parsePending([old, { ...old, file }, { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true }, { scope: 'year' }]), [
+    { ...old, file: null, ...none },
+    { ...old, file, ...none },
+    { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true }
   ])
 })

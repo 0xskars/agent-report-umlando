@@ -95,18 +95,22 @@
       {
         "key": "summary.agent",
         "title": "Summary agent",
-        "description": "The agent Summarize starts in a terminal of the focused workspace to write a summary.",
+        "description": "The agent a new session starts with when Summarize finds no idle agent in the focused workspace. Auto: the agent of your newest logged entry, else claude. The ▾ beside Summarize picks another session or agent.",
         "type": "string",
         "enum": [
-          "omp",
+          "auto",
           "claude",
           "codex",
+          "omp",
           "opencode",
           "pi",
+          "gemini",
           "copilot",
-          "amp"
+          "amp",
+          "cursor",
+          "droid"
         ],
-        "default": "omp"
+        "default": "auto"
       }
     ]
   },
@@ -131,6 +135,9 @@
     },
     {
       "kind": "history:read"
+    },
+    {
+      "kind": "terminal:send"
     }
   ],
   "cover": {
