@@ -1,10 +1,11 @@
+import type { JsonValue } from 'orca/host'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { LIVE_KEY, parseLives } from './capture'
 import { dayKey, dayOf, parseEntries, PROJECTS_KEY, type Entry } from './model'
-import { PENDING_KEY, summaryKey } from './summary'
+import { parsePending, parseSummary, PENDING_KEY, SUMMARY_DIR, summaryFile, summaryKey } from './summary'
 import * as workerModule from './worker'
 
 let worker: TestWorker | undefined
@@ -12,14 +13,17 @@ afterEach(() => worker?.deactivate())
 
 const WORKSPACE = { id: 'ws-web', kind: 'worktree', name: 'acme-web', project: 'acme/web', projectId: 'p1', path: '/nonexistent/acme-web', branch: 'fix/login', hostId: 'local' }
 
-type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] }
+/** `path` puts the focused workspace in a real folder; `storage` is what the worker finds on start. */
+type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[]; path?: string; storage?: Record<string, JsonValue> }
 
 async function mount(settings: Record<string, boolean | string> = {}, extra: Extra = {}): Promise<TestWorker> {
   workerModule.options.port = 0
+  workerModule.options.pollMs = 5
   const host = mockHost({
     settings,
+    storage: extra.storage,
     results: {
-      'workspace.list': { workspaces: [WORKSPACE, ...(extra.workspaces ?? [])], truncated: false },
+      'workspace.list': { workspaces: [{ ...WORKSPACE, path: extra.path ?? WORKSPACE.path }, ...(extra.workspaces ?? [])], truncated: false },
       'workspace.readContext': { workspaceId: 'ws-web', branch: 'fix/login', displayName: 'acme-web', terminals: [] },
       'agents.list': { agents: [{ terminalId: 't1', title: 'claude', agent: 'claude', state: 'working', stateStartedAt: 0 }] },
       'agent.listSessions': { sessions: extra.sessions ?? [], truncated: false },
@@ -118,25 +122,100 @@ test('turning automatic capture off keeps only reports', async () => {
   assert.deepEqual(today(w).map((e) => e.title), ['Reported anyway'])
 })
 
-test('Summarize starts the chosen agent with the log, and only an asked summary is kept', async () => {
-  const w = await mount()
-  await w.emit('agent.status.changed', status('working'))
-  const day = dayOf(Date.now())
-  const asked = (await w.request('summary.ask', { scope: 'day', day })) as { agent: string; name: string }
-  assert.deepEqual(asked, { agent: 'claude', name: day })
-  const [launch] = w.host.callsOf('agent.launch') as { workspaceId: string; agent: string; prompt: string }[]
-  assert.equal(launch!.workspaceId, 'ws-web')
-  assert.match(launch!.prompt, /Fix login redirect/)
+const tempFolder = async (): Promise<string> => realpath(await mkdtemp(`${tmpdir()}/umlando-`))
+const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false)
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-  const url = await endpoint(w)
-  const stray = await call(url, 'summary', { scope: 'week', name: '2026-W01', text: 'x' })
-  assert.equal(stray.isError, true)
-  const saved = await call(url, 'summary', { scope: 'day', name: day, text: '## Done\n- Login fixed' })
-  assert.equal(saved.isError, undefined)
-  assert.equal((w.host.data().storage[summaryKey('day', day)] as { text: string }).text, '## Done\n- Login fixed')
-  assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
+/** Waits for the worker's polls to make `check` hold. */
+async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    if (await check()) return
+    await pause(5)
+  }
+  assert.fail(`timed out: ${what}`)
+}
 
-  await assert.rejects(w.request('summary.ask', { scope: 'day', day: '2020-01-01' }), (e: unknown) => e instanceof Error && 'code' in e && e.code === 'invalid_params')
+test('Summarize starts omp by default, and the file it writes in the workspace becomes the summary', async () => {
+  const root = await tempFolder()
+  try {
+    const w = await mount({}, { path: root })
+    await w.emit('agent.status.changed', status('working'))
+    const day = dayOf(Date.now())
+    const asked = (await w.request('summary.ask', { scope: 'day', day })) as { agent: string; name: string }
+    assert.deepEqual(asked, { agent: 'omp', name: day })
+    const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
+    const [launch] = w.host.callsOf('agent.launch') as { workspaceId: string; agent: string; prompt: string }[]
+    assert.deepEqual([launch!.workspaceId, launch!.agent], ['ws-web', 'omp'])
+    assert.ok(launch!.prompt.includes(file), 'the prompt names the file')
+    assert.match(launch!.prompt, /Fix login redirect/)
+    assert.equal(await readFile(`${root}/.umlando/.gitignore`, 'utf8'), '# Umlando: the worklog tab and summary files here stay out of git.\n*\n')
+    assert.deepEqual(parsePending(w.host.data().storage[PENDING_KEY]).map((p) => p.file), [file])
+
+    // A file no summary was asked for stays where it is.
+    const stray = `${root}/${SUMMARY_DIR}/${summaryFile('week', '2026-W01')}`
+    await writeFile(stray, '## Not asked for\n')
+    await writeFile(file, '## Done\n- Login fixed\n')
+    await until(() => w.host.data().storage[summaryKey('day', day)] !== undefined, 'the summary is stored')
+    const stored = parseSummary(w.host.data().storage[summaryKey('day', day)])
+    assert.deepEqual([stored?.text, stored?.agent], ['## Done\n- Login fixed', 'omp'])
+    assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
+    await until(async () => !(await exists(file)), 'the summary file is removed')
+    assert.ok(await exists(stray), 'the stray file is left alone')
+    assert.equal(w.host.data().storage[summaryKey('week', '2026-W01')], undefined)
+
+    await assert.rejects(w.request('summary.ask', { scope: 'day', day: '2020-01-01' }), (e: unknown) => e instanceof Error && 'code' in e && e.code === 'invalid_params')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('the summary tool still saves an asked summary first, and a file written after it is ignored', async () => {
+  const root = await tempFolder()
+  try {
+    // An ignore file from before summaries is upgraded to cover them.
+    await mkdir(`${root}/.umlando`, { recursive: true })
+    await writeFile(`${root}/.umlando/.gitignore`, '# Umlando: the large view opens Worklog as a tab; it stays empty and out of git.\nWorklog\n.gitignore\n')
+    const w = await mount({ 'summary.agent': 'claude' }, { path: root })
+    await w.emit('agent.status.changed', status('working'))
+    const day = dayOf(Date.now())
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'claude', name: day })
+    assert.equal(await readFile(`${root}/.umlando/.gitignore`, 'utf8'), '# Umlando: the worklog tab and summary files here stay out of git.\n*\n')
+
+    const url = await endpoint(w)
+    const stray = await call(url, 'summary', { scope: 'week', name: '2026-W01', text: 'x' })
+    assert.equal(stray.isError, true)
+    const saved = await call(url, 'summary', { scope: 'day', name: day, text: '## Done\n- Login fixed' })
+    assert.equal(saved.isError, undefined)
+    const key = summaryKey('day', day)
+    const stored = parseSummary(w.host.data().storage[key])
+    assert.deepEqual([stored?.text, stored?.agent], ['## Done\n- Login fixed', 'claude'])
+    assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
+
+    // Ten polls' time: a file written after the tool answered is never read.
+    const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
+    await writeFile(file, '## Late\n')
+    await pause(50)
+    assert.equal(parseSummary(w.host.data().storage[key])?.text, '## Done\n- Login fixed')
+    assert.ok(await exists(file), 'a late file is not taken')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('after a restart, the worker still looks for the file of a summary it was asked for', async () => {
+  const root = await tempFolder()
+  try {
+    const day = dayOf(Date.now())
+    const file = `${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`
+    await mkdir(`${root}/${SUMMARY_DIR}`, { recursive: true })
+    const w = await mount({}, { path: root, storage: { [PENDING_KEY]: [{ scope: 'day', name: day, at: Date.now(), agent: 'omp', file }] } })
+    await writeFile(file, '## Resumed\n')
+    await until(() => w.host.data().storage[summaryKey('day', day)] !== undefined, 'the summary is stored')
+    assert.equal(parseSummary(w.host.data().storage[summaryKey('day', day)])?.text, '## Resumed')
+    assert.deepEqual(w.host.data().storage[PENDING_KEY], [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('panels edit and remove entries, and are told what is wrong', async () => {

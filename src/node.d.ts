@@ -38,9 +38,10 @@ declare module 'node:fs/promises' {
   export function mkdir(path: string, options: { recursive: true }): Promise<string | undefined>
   export function realpath(path: string): Promise<string>
   export function readdir(path: string): Promise<string[]>
-  export function stat(path: string): Promise<{ isDirectory(): boolean }>
+  export function stat(path: string): Promise<{ isDirectory(): boolean; size: number }>
   export function mkdtemp(prefix: string): Promise<string>
   export function rm(path: string, options: { recursive: true; force: true }): Promise<void>
+  export function unlink(path: string): Promise<void>
 }
 
 declare module 'node:os' {

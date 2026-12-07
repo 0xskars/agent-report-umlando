@@ -2,6 +2,17 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Summary agent** defaults to omp, which Summarize starts in a terminal of the focused workspace; claude, codex, opencode, pi, copilot and amp stay available in Settings.
+- `.umlando/.gitignore` now keeps everything in `.umlando/` out of git; one written by an older version is updated on its own.
+
+### Fixed
+
+- Summarize opened an agent you may not be signed in to, and only agents given the `umlando` MCP server could send a summary back. The agent now writes it to `.umlando/summaries/` in the workspace, and Umlando picks it up from there; the `summary` tool still works, and summaries asked for before a restart still arrive.
+
 ## [0.1.3] - 2026-12-07
 
 ### Added

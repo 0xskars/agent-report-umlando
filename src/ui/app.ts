@@ -1,6 +1,6 @@
 // Controller for the sidebar and the worklog tab: reads storage, paints view.ts and sends requests to the worker.
 import { LIVE_KEY, parseLives, type Live } from '../capture'
-import { AGENT_SETTING, dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { AGENT_SETTING, dayKey, dayOf, DAYS_KEY, DEFAULT_SUMMARY_AGENT, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
 import { addDays, digest, NO_PROJECT, parsePending, parseSummary, PENDING_KEY, PENDING_MS, scopeDays, summaryKey, summaryName, weekDays, weekKey, type Pending, type Scope, type Summary } from '../summary'
 import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
 import { AGENT_BRIEF, guideHtml, guideNavHtml } from './guide'
@@ -145,7 +145,7 @@ export function startApp(mode: Mode): void {
   let lives: Live[] = []
   let pending: Pending[] = []
   let server: ServerInfo | null = null
-  let summaryAgent = 'claude'
+  let summaryAgent = DEFAULT_SUMMARY_AGENT
   /** Every project name the worker has seen, with when it was last seen. */
   let knownProjects: Record<string, number> = {}
   /** Summaries asked for whose `pending` item has not arrived yet, by storage key. */
@@ -1093,7 +1093,7 @@ export function startApp(mode: Mode): void {
 
   async function loadAgent(): Promise<void> {
     const value = await orca.settings.get(AGENT_SETTING).catch(() => undefined)
-    summaryAgent = typeof value === 'string' && value ? value : 'claude'
+    summaryAgent = typeof value === 'string' && value ? value : DEFAULT_SUMMARY_AGENT
   }
 
   const after = (job: Promise<void>): void => void job.then(ensure).then(render, fail)

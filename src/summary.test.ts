@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { newEntry } from './model'
-import { addDays, digest, digestLine, duration, scopeDays, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
+import { addDays, digest, digestLine, duration, parsePending, scopeDays, summaryFile, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
 
 const at = (h: number, m = 0): number => new Date(2026, 11, 5, h, m).getTime()
 const MIN = 60_000
@@ -47,9 +47,29 @@ test('each scope names its days and its stored summary', () => {
   assert.equal(summaryName('project', '2026-12-05', 'acme/web'), 'acme/web@2026-12-05')
 })
 
-test('the summary prompt names the tool, its scope and name, and carries the log', () => {
-  const prompt = summaryPrompt('day', '2026-12-05', 'Saturday 5 December 2026', entries)
-  assert.match(prompt, /`summary` once with scope "day", name "2026-12-05"/)
+test('the summary prompt names the file to write, the optional tool with its scope and name, and carries the log', () => {
+  const file = '/work/acme-web/.umlando/summaries/day-2026-12-05.md'
+  const prompt = summaryPrompt('day', '2026-12-05', 'Saturday 5 December 2026', entries, file)
+  assert.ok(prompt.includes(`write your markdown summary to the file ${file}`))
+  assert.match(prompt, /Do not change any other files\./)
+  assert.match(prompt, /may instead call the umlando MCP tool `summary` once with scope "day", name "2026-12-05"/)
   assert.match(prompt, /- 2026-12-05 09:00 Fix login \(acme\/web, claude, fix, done\)/)
   assert.match(prompt, /next: Load test/)
+})
+
+test('summary files have safe names for every scope', () => {
+  assert.equal(summaryFile('day', summaryName('day', '2026-12-07')), 'day-2026-12-07.md')
+  assert.equal(summaryFile('week', summaryName('week', '2026-12-07')), 'week-2026-W50.md')
+  assert.equal(summaryFile('project', summaryName('project', '2026-12-07', 'acme/web')), 'project-acme-web-2026-12-07.md')
+  assert.equal(summaryFile('project', summaryName('project', '2026-12-07', null)), 'project-No-project-2026-12-07.md')
+  assert.equal(summaryFile('project', '../../etc/passwd@x'), 'project-etc-passwd-x.md')
+  assert.equal(summaryFile('day', '…'), 'day-none.md')
+})
+
+test('pending summaries stored before agents wrote files stay readable', () => {
+  const old = { scope: 'day', name: '2026-12-05', at: 1, agent: 'claude' }
+  assert.deepEqual(parsePending([old, { ...old, file: '/w/.umlando/summaries/day-2026-12-05.md' }, { scope: 'year' }]), [
+    { ...old, file: null },
+    { ...old, file: '/w/.umlando/summaries/day-2026-12-05.md' }
+  ])
 })

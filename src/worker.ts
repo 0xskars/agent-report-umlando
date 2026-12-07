@@ -1,7 +1,7 @@
 // The work log's only writer: agent events, the MCP tools agents call and panel requests all land here.
 import type { HostParams } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import {
   closeStale,
   editedFile,
@@ -27,6 +27,7 @@ import {
   dayKey,
   DAYS_KEY,
   dayOf,
+  DEFAULT_SUMMARY_AGENT,
   InvalidInput,
   isDay,
   newEntry,
@@ -49,8 +50,10 @@ import {
   PENDING_KEY,
   PENDING_MS,
   scopeDays,
+  summaryFile,
   summaryKey,
   summaryName,
+  SUMMARY_DIR,
   summaryPrompt,
   weekDays,
   type Pending,
@@ -63,7 +66,9 @@ export const STATUS_ITEM = 'today'
 /** The large view's tab: an empty file the journal editor opens by name, kept out of git. */
 export const JOURNAL_FILE = '.umlando/Worklog'
 const JOURNAL_IGNORE = '.umlando/.gitignore'
-const JOURNAL_IGNORE_TEXT = '# Umlando: the large view opens Worklog as a tab; it stays empty and out of git.\nWorklog\n.gitignore\n'
+const JOURNAL_IGNORE_TEXT = '# Umlando: the worklog tab and summary files here stay out of git.\n*\n'
+/** What the ignore file held before summaries were written here; upgraded when found. */
+const OLD_IGNORE_TEXT = '# Umlando: the large view opens Worklog as a tab; it stays empty and out of git.\nWorklog\n.gitignore\n'
 
 /** Storage key of the flag set once the panel has asked whether to show the Guide. */
 export const GUIDE_SEEN_KEY = 'guide.seen'
@@ -80,8 +85,8 @@ const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && O
 const PLACES_TTL_MS = 5000
 const STATUS_REFRESH_MS = 10 * 60_000
 
-/** Test seam: the port the MCP server takes; tests pass 0 for a free one. */
-export const options = { port: PORT }
+/** Test seams: the port the MCP server takes (tests pass 0 for a free one), and how often a summary file is looked for. */
+export const options = { port: PORT, pollMs: 3000 }
 
 let stopAll: (() => Promise<void>) | undefined
 
@@ -110,6 +115,13 @@ async function ensureFile(path: string, text: string): Promise<void> {
     await mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true })
     await writeFile(path, text, { flag: 'wx' }).catch(() => undefined)
   }
+}
+
+/** Keeps `.umlando/` out of git in a workspace, upgrading the ignore file older versions wrote. */
+async function ensureIgnore(root: string): Promise<void> {
+  const path = `${root}/${JOURNAL_IGNORE}`
+  if ((await readFile(path, 'utf8').catch(() => null)) === OLD_IGNORE_TEXT) await writeFile(path, JOURNAL_IGNORE_TEXT)
+  else await ensureFile(path, JOURNAL_IGNORE_TEXT)
 }
 
 /** Guesses the agent from its terminal title when Orca does not say. */
@@ -335,6 +347,65 @@ export default function activate(orca: OrcaWorkerApi): void {
     }).catch((error: unknown) => orca.log(`Could not record a tool call: ${message(error)}`))
   })
 
+  // Summary files agents write: one poll chain per asked summary, by storage key.
+  const watchers = new Map<string, ReturnType<typeof setTimeout>>()
+  const unwatch = (key: string): void => {
+    clearTimeout(watchers.get(key))
+    watchers.delete(key)
+  }
+
+  /** Stores an asked summary and drops its pending item; null when none was asked for, or (with `at`) it was asked again since. */
+  const storeSummary = (scope: Scope, name: string, text: string, at?: number): Promise<Pending | null> =>
+    serial(async () => {
+      const pending = await loadPending()
+      const asked = pending.find((p) => p.scope === scope && p.name === name && (at === undefined || p.at === at))
+      if (!asked) return null
+      await orca.storage.set(summaryKey(scope, name), { scope, name, text: text.trim(), at: Date.now(), agent: asked.agent })
+      await orca.storage.set(PENDING_KEY, pending.filter((p) => p !== asked))
+      unwatch(summaryKey(scope, name))
+      return asked
+    })
+
+  /** Polls for the file an asked summary's agent writes, and takes it once its size holds between two polls. */
+  const watch = (asked: Pending): void => {
+    const file = asked.file
+    if (!file) return
+    const key = summaryKey(asked.scope, asked.name)
+    unwatch(key)
+    let size = -1
+    const poll = async (): Promise<boolean> => {
+      if (Date.now() - asked.at >= PENDING_MS) return false
+      if (!(await loadPending()).some((p) => p.scope === asked.scope && p.name === asked.name && p.at === asked.at)) return false
+      const now = await stat(file).then(
+        (s) => s.size,
+        () => -1
+      )
+      const steady = now > 0 && now === size
+      size = now
+      if (!steady) return true
+      const text = await readFile(file, 'utf8')
+      if (!text.trim()) return true
+      if (await storeSummary(asked.scope, asked.name, text, asked.at)) await unlink(file).catch(() => undefined)
+      return false
+    }
+    const next = (): void => {
+      const timer = setTimeout(() => {
+        void poll()
+          .catch((error: unknown) => {
+            orca.log(`Could not read a summary file: ${message(error)}`)
+            return true
+          })
+          .then((again) => {
+            if (watchers.get(key) !== timer) return
+            if (again) next()
+            else watchers.delete(key)
+          })
+      }, options.pollMs)
+      watchers.set(key, timer)
+    }
+    next()
+  }
+
   const tools: ToolHandlers = {
     report: async (args, meta) => {
       const report = parseReport(args)
@@ -370,14 +441,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       const { scope, name, text } = record(args)
       if (!isScope(scope)) throw new InvalidInput('scope must be day, week or project')
       if (typeof name !== 'string' || typeof text !== 'string' || !text.trim()) throw new InvalidInput('name and a markdown text are required')
-      return serial(async () => {
-        const pending = await loadPending()
-        const asked = pending.find((p) => p.scope === scope && p.name === name)
-        if (!asked) throw new InvalidInput(`No summary was asked for ${scope} ${name}`)
-        await orca.storage.set(summaryKey(scope, name), { scope, name, text: text.trim(), at: Date.now(), agent: asked.agent })
-        await orca.storage.set(PENDING_KEY, pending.filter((p) => p !== asked))
-        return 'Saved. Thank you; you can stop now.'
-      })
+      const asked = await storeSummary(scope, name, text)
+      if (!asked) throw new InvalidInput(`No summary was asked for ${scope} ${name}`)
+      if (asked.file) await unlink(asked.file).catch(() => undefined)
+      return 'Saved. Thank you; you can stop now.'
     }
   }
 
@@ -421,20 +488,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     const entries = (await Promise.all(scopeDays(scope, day).map(loadDay))).flat().filter((e) => !only || (e.project ?? NO_PROJECT) === only)
     if (!entries.length) throw invalid('Nothing is logged there yet')
     const setting = await orca.settings.get(AGENT_SETTING)
-    const agent = typeof setting === 'string' && setting ? setting : 'claude'
+    const agent = typeof setting === 'string' && setting ? setting : DEFAULT_SUMMARY_AGENT
     const latest = [...entries].sort((a, b) => b.startedAt - a.startedAt).find((e) => e.workspaceId)
     const place = (await focusedPlace()) ?? (latest ? await placeOf(latest.workspaceId) : null)
     if (!place) throw invalid('Open a workspace first: the summary agent starts in one')
     const name = summaryName(scope, day, only)
+    const root = place.path.replace(/[\\/]+$/, '')
+    const file = `${root}/${SUMMARY_DIR}/${summaryFile(scope, name)}`
+    await ensureIgnore(root)
+    await mkdir(`${root}/${SUMMARY_DIR}`, { recursive: true })
+    // A file left from an earlier ask would pass for the new summary.
+    await unlink(file).catch(() => undefined)
     await orca.host
-      .call('agent.launch', { workspaceId: place.workspaceId, agent, prompt: summaryPrompt(scope, name, scopeLabel(scope, day, only), entries) })
+      .call('agent.launch', { workspaceId: place.workspaceId, agent, prompt: summaryPrompt(scope, name, scopeLabel(scope, day, only), entries, file) })
       .catch((error: unknown) => {
         throw Object.assign(new Error(`Could not start ${agent}: ${message(error)}`), { code: 'action_failed' })
       })
+    const asked: Pending = { scope, name, at: Date.now(), agent, file }
     await serial(async () => {
-      const pending = (await loadPending()).filter((p) => !(p.scope === scope && p.name === name))
-      await orca.storage.set(PENDING_KEY, [...pending, { scope, name, at: Date.now(), agent }])
+      const pending = (await loadPending()).filter((p) => !(p.scope === scope && p.name === name) && p.file !== file)
+      await orca.storage.set(PENDING_KEY, [...pending, asked])
     })
+    watch(asked)
     return { agent, name }
   })
 
@@ -465,7 +540,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const place = await focusedPlace()
     if (!place) throw invalid('Open a workspace first: the large view opens as one of its tabs')
     const root = place.path.replace(/[\\/]+$/, '')
-    await ensureFile(`${root}/${JOURNAL_IGNORE}`, JOURNAL_IGNORE_TEXT)
+    await ensureIgnore(root)
     await ensureFile(`${root}/${JOURNAL_FILE}`, '')
     return orca.host.call('editor.open', { workspaceId: place.workspaceId, path: JOURNAL_FILE })
   }
@@ -509,7 +584,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   refreshStatus()
   const timer = setInterval(refreshStatus, STATUS_REFRESH_MS)
 
-  // Closes spans that went quiet while Orca was away, and drops summaries that never came.
+  // Closes spans that went quiet while Orca was away, drops summaries that never came, and looks again for those still due.
   serial(async () => {
     const now = Date.now()
     const { keep, stale } = sweep(await loadLives(), now)
@@ -521,6 +596,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const pending = await loadPending()
     const fresh = pending.filter((p) => now - p.at < PENDING_MS)
     if (fresh.length !== pending.length) await orca.storage.set(PENDING_KEY, fresh)
+    for (const p of fresh) watch(p)
   }).catch((error: unknown) => orca.log(`Could not tidy open spans: ${message(error)}`))
 
   const listening = serve(options.port, (msg) => answer(msg, tools, VERSION)).then(
@@ -540,6 +616,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   stopAll = async () => {
     clearInterval(timer)
+    for (const t of watchers.values()) clearTimeout(t)
+    watchers.clear()
     await (await listening)?.close()
   }
 }

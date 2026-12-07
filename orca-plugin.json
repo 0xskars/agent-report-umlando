@@ -95,9 +95,10 @@
       {
         "key": "summary.agent",
         "title": "Summary agent",
-        "description": "The agent Summarize starts to write a summary.",
+        "description": "The agent Summarize starts in a terminal of the focused workspace to write a summary.",
         "type": "string",
         "enum": [
+          "omp",
           "claude",
           "codex",
           "opencode",
@@ -105,7 +106,7 @@
           "copilot",
           "amp"
         ],
-        "default": "claude"
+        "default": "omp"
       }
     ]
   },

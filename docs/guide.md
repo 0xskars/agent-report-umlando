@@ -103,20 +103,20 @@ The expand button in the panel's header (or **Umlando: Open the worklog**) opens
 - **Days**: days side by side, each a column of its entries; click one for its details. **1 · 2 · 3 · 7** beside the arrows picks how many: 1, 2 or 3 days end on the chosen day, and 7 shows its week, Monday to Sunday, where days with nothing logged fold to a slim column. ← and → move by as many days, or a week. The counts and the card cover the days shown; **Summarize** writes up the day with 1, the week with 7.
 - **Project**: one project's last 14 days.
 
-Orca opens tabs only for files in a workspace, so the tab is an empty file, `.umlando/Worklog`, created there once and reused. A `.umlando/.gitignore` beside it keeps both out of git; an existing one is left alone.
+Orca opens tabs only for files in a workspace, so the tab is an empty file, `.umlando/Worklog`, created there once and reused. A `.umlando/.gitignore` beside it keeps everything in `.umlando/` out of git; one written by an older version is updated, any other is left alone.
 
 ## Summaries
 
 Every day, week and project has a plain summary: entries, projects, active time and open items, such as `7 entries · 3 projects · 4h 12m`.
 
-**Summarize** asks for a written one. Umlando launches the **Summary agent** in the focused workspace, with the log in its prompt; the agent writes the summary back through the `summary` tool of the `umlando` MCP server, and it shows under the plain one. Until then it shows as pending.
+**Summarize** asks for a written one. Umlando launches the **Summary agent** (omp unless you pick another) in a terminal of the focused workspace, with the log in its prompt. The agent writes its summary to a file in that workspace, such as `.umlando/summaries/day-2026-12-07.md`; Umlando picks it up within a few seconds, shows it under the plain one and deletes the file. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts. Until then it shows as pending, for up to 15 minutes, even across a restart of Orca.
 
 ## Settings
 
 | Setting | Default | |
 | --- | --- | --- |
 | **Record sessions automatically** (`capture.auto`) | on | Off keeps only what agents report. |
-| **Summary agent** (`summary.agent`) | `claude` | One of `claude`, `codex`, `opencode`, `pi`, `copilot`, `amp`. |
+| **Summary agent** (`summary.agent`) | `omp` | One of `omp`, `claude`, `codex`, `opencode`, `pi`, `copilot`, `amp`; it runs in a terminal of the focused workspace. |
 
 ## Requests
 

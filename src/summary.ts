@@ -112,6 +112,14 @@ export function summaryName(scope: Scope, day: string, project?: string | null):
 
 export const summaryKey = (scope: Scope, name: string): string => `summary:${scope}:${name}`
 
+/** Folder of a workspace, relative to its root, where summary agents write their summaries. */
+export const SUMMARY_DIR = '.umlando/summaries'
+
+/** The file a summary agent writes, safe in any folder: `day-2026-12-05.md`, `week-2026-W49.md`, `project-acme-web-2026-12-05.md`. */
+export function summaryFile(scope: Scope, name: string): string {
+  return `${scope}-${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'none'}.md`
+}
+
 export type Summary = { scope: Scope; name: string; text: string; at: number; agent: string | null }
 
 export function parseSummary(value: unknown): Summary | null {
@@ -125,13 +133,14 @@ export const PENDING_KEY = 'pending'
 /** An asked summary that has not arrived after this long is dropped. */
 export const PENDING_MS = 15 * 60_000
 
-export type Pending = { scope: Scope; name: string; at: number; agent: string }
+/** `file`: the absolute path the agent writes to; null for items stored before agents wrote files. */
+export type Pending = { scope: Scope; name: string; at: number; agent: string; file: string | null }
 
 export function parsePending(value: unknown): Pending[] {
   return (Array.isArray(value) ? value : []).flatMap((item) => {
     const v = record(item)
     return isScope(v.scope) && typeof v.name === 'string' && typeof v.at === 'number' && typeof v.agent === 'string'
-      ? [{ scope: v.scope, name: v.name, at: v.at, agent: v.agent }]
+      ? [{ scope: v.scope, name: v.name, at: v.at, agent: v.agent, file: typeof v.file === 'string' && v.file ? v.file : null }]
       : []
   })
 }
@@ -157,12 +166,14 @@ export function logText(entries: readonly Entry[]): string {
     .join('\n')
 }
 
-/** What the Summarize button asks an agent to do. */
-export function summaryPrompt(scope: Scope, name: string, label: string, entries: readonly Entry[]): string {
+/** What the Summarize button asks an agent to do; `file` is the absolute path it writes to. */
+export function summaryPrompt(scope: Scope, name: string, label: string, entries: readonly Entry[], file: string): string {
   return [
     `Summarize this work log for ${label} in short markdown: what got done per project, where things stand, and what is still open.`,
-    'Be brief and concrete; no preamble. Do not change any files.',
-    `When done, call the umlando MCP tool \`summary\` once with scope "${scope}", name "${name}" and your markdown as text. Then stop.`,
+    'Be brief and concrete; no preamble.',
+    `When done, write your markdown summary to the file ${file}, creating its folder if needed. Do not change any other files.`,
+    `If you have the umlando MCP server, you may instead call the umlando MCP tool \`summary\` once with scope "${scope}", name "${name}" and your markdown as text.`,
+    'Then stop.',
     '',
     logText(entries)
   ].join('\n')

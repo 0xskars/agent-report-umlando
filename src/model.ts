@@ -49,6 +49,8 @@ export const dayKey = (day: string): string => `day:${day}`
 export const SERVER_KEY = 'server'
 export const AUTO_SETTING = 'capture.auto'
 export const AGENT_SETTING = 'summary.agent'
+/** The agent Summarize starts when the setting names none. */
+export const DEFAULT_SUMMARY_AGENT = 'omp'
 
 export const TITLE_MAX = 200
 export const BODY_MAX = 20_000
