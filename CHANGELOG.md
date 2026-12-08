@@ -2,11 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.4] - 2026-12-08
 
 ### Added
 
-- **▾** beside **Summarize**, on the panel's day card and in the large view's top bar: pick another agent session of the focused workspace (busy ones are shown but can't be picked), or start a new one of claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid.
+- **▾** beside **Summarize**, on the panel's day card and in the large view's top bar: pick an agent session of the focused workspace, working ones too, or start a new one of claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid.
 - Hover **Asking…** and click **Cancel** to stop waiting for a summary; the agent's terminal stays open.
 - **Copy** beside **More** on a written summary, in the panel's day card and the large view: copies it as markdown, ready to paste into notes, a chat or a pull request.
 
@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Summarize opened an agent you may not be signed in to, and only agents given the `umlando` MCP server could send a summary back. The agent now writes it to `.umlando/summaries/` in the workspace, and Umlando picks it up from there; the `summary` tool still works, and summaries asked for before a restart still arrive.
 - **Asking…** no longer hangs after the agent's terminal closes, or after a session Umlando started finishes without writing a summary.
+- Gemini sessions can be resumed from an entry, and a new agent in Orca no longer breaks the plugin's checks.
 
 ## [0.1.3] - 2026-12-07
 

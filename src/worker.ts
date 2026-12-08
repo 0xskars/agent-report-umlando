@@ -66,7 +66,7 @@ import {
   type TargetSession
 } from './summary'
 
-export const VERSION = '0.1.3'
+export const VERSION = '0.1.4'
 export const STATUS_ITEM = 'today'
 
 /** The large view's tab: an empty file the journal editor opens by name, kept out of git. */
