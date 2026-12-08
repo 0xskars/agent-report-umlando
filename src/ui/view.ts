@@ -1,6 +1,6 @@
 // Pure HTML builders for the sidebar and the worklog tab; app.ts paints them and wires the events.
 import { colorSlot, KINDS, matches, NO_FILTER, parseFilter, record, STATUSES, type Entry, type Filter, type TimeRange } from '../model'
-import { digestLine, duration, NO_PROJECT, type Digest, type ProjectDigest, type Summary, type SummaryTargets } from '../summary'
+import { digestLine, duration, NO_PROJECT, summaryKey, type Digest, type ProjectDigest, type Summary, type SummaryTargets } from '../summary'
 import { clockTime, dayLabel, hourRange, isSpan, minuteOfDay, monthGrid, monthTitle, SPANS, timeOf, type Span, type StripDay } from './calendar'
 import { esc } from './html'
 import { plainText, renderMarkdown, shortUrl } from './markdown'
@@ -224,7 +224,7 @@ export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: {
   const note = s.summary && whole ? `<p class="sum-note">${esc(whole)}</p>` : ''
   const overview = s.summary && !s.expanded ? overviewOf(s.summary.text) : null
   const body = s.summary
-    ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>${copyButtonHtml('copy-summary', null, 'Copy the summary as markdown', s.copied ?? null)}</div>`
+    ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>${copyButtonHtml('copy-summary', summaryKey(s.summary.scope, s.summary.name), 'Copy the summary as markdown', s.copied ?? null)}</div>`
     : digest.entries
       ? `<p class="card-quiet">${esc(gist(digest))}</p>`
       : ''

@@ -387,12 +387,12 @@ test('summary card: a formatted summary leads with its Overview until More; a fr
   assert.ok(cardHtml('Today', d, view(only, false), { scope: 'day' }).includes(`<div class="sum"><div class="md sum-text">${summaryHtml(only)}</div></div>`), 'nothing past the Overview: whole')
 })
 
-test('summary card: Copy sits beside More for a written summary, carries no text, and shows its states', () => {
+test('summary card: Copy sits beside More for a written summary, names that summary rather than carrying its text, and shows its states', () => {
   const d = digest([fix])
   const view = (copied: 'ok' | 'failed' | null) => ({ summary: { scope: 'day' as const, name: '2026-12-05', text: '**Login** "fixed"', at: 1, agent: 'claude' }, asking: null, expanded: false, copied })
   const idle = cardHtml('Today', d, view(null), { scope: 'day' })
-  assert.match(idle, /<div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button><button class="copy-btn" type="button" data-action="copy-summary" aria-label="Copy the summary as markdown">/)
-  assert.ok(!idle.includes('data-value'), 'the action looks the summary up')
+  assert.match(idle, /<div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button><button class="copy-btn" type="button" data-action="copy-summary" data-value="summary:day:2026-12-05" aria-label="Copy the summary as markdown">/)
+  assert.ok(!/data-value="[^"]*Login/.test(idle), 'the action looks the summary up by its key')
   assert.match(cardHtml('Today', d, view('ok'), { scope: 'day' }), /<button class="copy-btn is-copied" type="button" data-action="copy-summary"[^>]*>.*Copied<\/span><\/button><\/div>/)
   const failed = cardHtml('Today', d, view('failed'), { scope: 'day' })
   assert.match(failed, /<button class="copy-btn is-failed" type="button" data-action="copy-summary"/)

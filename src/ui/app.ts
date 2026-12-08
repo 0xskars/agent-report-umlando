@@ -1068,9 +1068,8 @@ export function startApp(mode: Mode): void {
         void copyText(AGENT_BRIEF).then((ok) => flashCopied('brief', ok))
         break
       case 'copy-summary': {
-        // The card shows the summary of what Summarize would ask for here; copy its markdown.
-        const s = scopeNow()
-        const text = s ? summaries.get(summaryKey(s.scope, s.name))?.text : undefined
+        // The button names the summary its card shows; copy that one's markdown.
+        const text = summaries.get(value)?.text
         if (text) void copyText(text).then((ok) => flashCopied('summary', ok))
         break
       }
