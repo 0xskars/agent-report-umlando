@@ -87,10 +87,11 @@ test('summary files have safe names for every scope', () => {
 test('pending summaries stored before agents wrote files, or before they named a terminal, stay readable', () => {
   const old = { scope: 'day', name: '2026-12-05', at: 1, agent: 'claude' }
   const file = '/w/.umlando/summaries/day-2026-12-05.md'
-  const none = { terminalId: null, workspaceId: null, launched: false }
-  assert.deepEqual(parsePending([old, { ...old, file }, { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true }, { scope: 'year' }]), [
+  const none = { terminalId: null, workspaceId: null, launched: false, queued: false }
+  assert.deepEqual(parsePending([old, { ...old, file }, { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true }, { ...old, file, terminalId: 't1', workspaceId: 'ws', queued: true }, { scope: 'year' }]), [
     { ...old, file: null, ...none },
     { ...old, file, ...none },
-    { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true }
+    { ...old, file, terminalId: 't9', workspaceId: 'ws', launched: true, queued: false },
+    { ...old, file, terminalId: 't1', workspaceId: 'ws', launched: false, queued: true }
   ])
 })

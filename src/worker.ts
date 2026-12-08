@@ -400,7 +400,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const watch = (asked: Pending): void => {
     const { file, terminalId, workspaceId } = asked
     const key = summaryKey(asked.scope, asked.name)
-    const follow = terminalId
+    // A session busy when asked may finish its earlier work first, so only its terminal closing ends the ask.
+    const follow = asked.queued ? null : terminalId
     unwatch(key)
     if (follow) followed.set(follow, asked.launched ? null : ARMING)
     let size = -1
@@ -543,11 +544,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
   }
 
-  /** Where Summarize runs unless told: the one idle session (done or waiting); null when none is, or several are and only a person knows which one they are in. */
-  const onlyIdle = <T extends TargetSession>(sessions: readonly T[]): { session: T | null; several: boolean } => {
-    const idle = sessions.filter((s) => !s.busy)
-    return { session: idle.length === 1 ? idle[0]! : null, several: idle.length > 1 }
-  }
+  /** Where Summarize runs unless told: the workspace's one agent session, busy or not; null when there is none, or several and only a person knows which one they are in. */
+  const onlySession = <T extends TargetSession>(sessions: readonly T[]): { session: T | null; several: boolean } => ({
+    session: sessions.length === 1 ? sessions[0]! : null,
+    several: sessions.length > 1
+  })
 
   /** The agent a new session starts with: the setting's, or with auto the agent of the newest logged entry that names one, else claude. */
   const newSessionAgent = async (): Promise<string> => {
@@ -564,7 +565,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('summary.targets', async () => {
     // Newest state first, so the session just used sits on top.
     const sessions = ((await focusedPlace()) ? await sessionsHere() : []).sort((a, b) => b.at - a.at)
-    const { session, several } = onlyIdle(sessions)
+    const { session, several } = onlySession(sessions)
     const agent = await newSessionAgent()
     return {
       sessions: sessions.map(({ terminalId, agent, title, busy }) => ({ terminalId, agent, title, busy })),
@@ -593,11 +594,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (picked?.kind === 'session') {
       session = sessions.find((s) => s.terminalId === picked.terminalId) ?? null
       if (!session) throw invalid('That session is gone')
-      if (session.busy) throw invalid('That session is busy')
     } else if (!picked) {
-      const idle = onlyIdle(sessions)
-      if (idle.several) throw invalid('Pick a session: more than one agent is idle here')
-      session = idle.session
+      const here = onlySession(sessions)
+      if (here.several) throw invalid('Pick a session: there is more than one agent here')
+      session = here.session
     }
     const agent = session?.agent ?? (picked?.kind === 'new' ? picked.agent : await newSessionAgent())
     const name = summaryName(scope, day, only)
@@ -623,7 +623,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const started = await orca.host.call('agent.launch', { workspaceId: place.workspaceId, agent, prompt }).catch((error: unknown) => failed(`Could not start ${agent}: ${message(error)}`))
       terminalId = started.terminalId
     }
-    const asked: Pending = { scope, name, at: Date.now(), agent, file, terminalId, workspaceId: place.workspaceId, launched: !session }
+    const asked: Pending = { scope, name, at: Date.now(), agent, file, terminalId, workspaceId: place.workspaceId, launched: !session, queued: session?.busy ?? false }
     const replaced = await serial(async () => {
       const pending = await loadPending()
       const old = (p: Pending): boolean => (p.scope === scope && p.name === name) || p.file === file

@@ -165,11 +165,11 @@ export function askingHtml(agent: string): string {
   return `<button class="asking" type="button" data-action="cancel-summary" aria-label="Cancel: ${text}"><span class="asking-swap"><span class="asking-text">${text}</span><span class="asking-cancel" aria-hidden="true">Cancel</span></span></button>`
 }
 
-/** The ▾ menu beside Summarize: the focused workspace's sessions (busy ones shown, not pickable), then agents to start a new session with; the main click's choice is ticked, none while several sessions are idle. */
+/** The ▾ menu beside Summarize: the focused workspace's sessions (a working one takes the request after what it is doing), then agents to start a new session with; the main click's choice is ticked, none while several sessions are here. */
 export function summaryItems(t: SummaryTargets): MenuState {
   const group = 'In this workspace'
   const here: MenuItem[] = t.sessions.length
-    ? t.sessions.map((s) => ({ value: `session:${s.terminalId}`, label: s.title ? `${s.agent} · ${s.title}` : s.agent, group, hint: s.busy ? 'busy' : undefined, disabled: s.busy }))
+    ? t.sessions.map((s) => ({ value: `session:${s.terminalId}`, label: s.title ? `${s.agent} · ${s.title}` : s.agent, group, hint: s.busy ? 'working' : undefined }))
     : [{ value: '', label: 'No agent here; pick one to start', group, disabled: true, note: true }]
   const fresh = t.agents.map((a) => ({ value: `new:${a}`, label: a, group: 'New session' }))
   const auto = t.auto && (t.auto.kind === 'session' ? `session:${t.auto.terminalId}` : `new:${t.auto.agent}`)

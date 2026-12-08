@@ -109,9 +109,9 @@ Orca opens tabs only for files in a workspace, so the tab is an empty file, `.um
 
 Every day, week and project has a plain summary: entries, projects, active time and open items, such as `7 entries · 3 projects · 4h 12m`.
 
-**Summarize** asks for a written one, in an agent session of the focused workspace. When one agent there is idle (done, or waiting for you), it gets the request as one line. When several are, Umlando cannot tell which one you are looking at, so it opens **▾** for you to pick, starting on the one you picked last. With no idle agent there, Umlando starts a new session of the **Summary agent** in the focused workspace: by default the agent of your newest logged entry, else claude.
+**Summarize** asks for a written one, in an agent session of the focused workspace. When there is one agent there, it gets the request as one line, even while it works: it takes it after what it is doing. When there are several, Umlando cannot tell which one you are looking at, so it opens **▾** for you to pick, starting on the one you picked last. With no agent there, Umlando starts a new session of the **Summary agent** in the focused workspace: by default the agent of your newest logged entry, else claude.
 
-**▾** beside **Summarize** (on the panel's day card and in the large view's top bar) lists where else it can run: each agent session of the focused workspace, newest first, busy ones shown but not pickable, and **New session** with claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid. The one the main click would use is ticked.
+**▾** beside **Summarize** (on the panel's day card and in the large view's top bar) lists where else it can run: each agent session of the focused workspace, newest first, working ones marked **working**, and **New session** with claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid. The one the main click would use is ticked.
 
 Umlando writes the log to a file the agent reads, such as `.umlando/summaries/day-2026-12-07.log.md`, and the agent writes its summary beside it, `day-2026-12-07.md`. Umlando picks that up within a few seconds, shows it under the plain one and deletes both files. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts.
 

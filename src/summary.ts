@@ -133,8 +133,8 @@ export const PENDING_KEY = 'pending'
 /** An asked summary that has not arrived after this long is dropped. */
 export const PENDING_MS = 15 * 60_000
 
-/** `file`: the absolute path the agent writes to, null for items stored before agents wrote files; `terminalId` and `workspaceId`: where it was asked, null for older items; `launched`: Umlando started that session for it. */
-export type Pending = { scope: Scope; name: string; at: number; agent: string; file: string | null; terminalId: string | null; workspaceId: string | null; launched: boolean }
+/** `file`: the absolute path the agent writes to, null for items stored before agents wrote files; `terminalId` and `workspaceId`: where it was asked, null for older items; `launched`: Umlando started that session for it; `queued`: the session was busy when asked. */
+export type Pending = { scope: Scope; name: string; at: number; agent: string; file: string | null; terminalId: string | null; workspaceId: string | null; launched: boolean; queued: boolean }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
@@ -142,7 +142,19 @@ export function parsePending(value: unknown): Pending[] {
   return (Array.isArray(value) ? value : []).flatMap((item) => {
     const v = record(item)
     return isScope(v.scope) && typeof v.name === 'string' && typeof v.at === 'number' && typeof v.agent === 'string'
-      ? [{ scope: v.scope, name: v.name, at: v.at, agent: v.agent, file: text(v.file), terminalId: text(v.terminalId), workspaceId: text(v.workspaceId), launched: v.launched === true }]
+      ? [
+          {
+            scope: v.scope,
+            name: v.name,
+            at: v.at,
+            agent: v.agent,
+            file: text(v.file),
+            terminalId: text(v.terminalId),
+            workspaceId: text(v.workspaceId),
+            launched: v.launched === true,
+            queued: v.queued === true
+          }
+        ]
       : []
   })
 }

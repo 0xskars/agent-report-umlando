@@ -432,7 +432,7 @@ test('Summarize is a split button: the main click, and a ▾ listing this worksp
   assert.deepEqual(
     items.map((i) => [i.group, i.value, i.label, Boolean(i.disabled)]),
     [
-      ['In this workspace', 'session:t1', 'claude · Fix <login>', true],
+      ['In this workspace', 'session:t1', 'claude · Fix <login>', false],
       ['In this workspace', 'session:t3', 'omp', false],
       ['New session', 'new:claude', 'claude', false],
       ['New session', 'new:codex', 'codex', false]
@@ -442,13 +442,13 @@ test('Summarize is a split button: the main click, and a ▾ listing this worksp
   const list = menuListHtml('summary', items, current, 1)
   assert.match(
     list,
-    /<div class="menu-group" role="presentation">In this workspace<\/div><button class="menu-item" type="button" role="option" tabindex="-1" aria-selected="false" disabled aria-disabled="true" data-action="menu-pick" data-menu="summary" data-value="session:t1"><span class="menu-tick"><\/span><span class="menu-label">claude · Fix &#60;login&#62;<\/span><span class="menu-hint">busy<\/span><\/button>/,
-    'a busy session shows, muted and not pickable'
+    /<div class="menu-group" role="presentation">In this workspace<\/div><button class="menu-item" type="button" role="option" tabindex="-1" aria-selected="false" data-action="menu-pick" data-menu="summary" data-value="session:t1"><span class="menu-tick"><\/span><span class="menu-label">claude · Fix &#60;login&#62;<\/span><span class="menu-hint">working<\/span><\/button>/,
+    'a working session shows as working, and can still be picked'
   )
   assert.match(list, /class="menu-item is-active"[^>]*aria-selected="true"[^>]*data-value="session:t3">/)
   assert.match(list, /<div class="menu-group" role="presentation">New session<\/div><button[^>]*data-value="new:claude">/)
   assert.match(cardHtml('Today', digest([fix]), quiet, { scope: 'day', menu: list }), /aria-expanded="true"[^]*<div class="menu-list" role="listbox">/)
-  assert.deepEqual(summaryItems({ ...targets, auto: null }).current, [], 'several idle sessions: nothing is ticked, a person picks')
+  assert.deepEqual(summaryItems({ ...targets, auto: null }).current, [], 'several sessions here: nothing is ticked, a person picks')
 
   const none = summaryItems({ sessions: [], auto: { kind: 'new', agent: 'codex' }, agents: ['claude', 'codex'] })
   assert.deepEqual(none.current, ['new:codex'])

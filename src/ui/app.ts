@@ -819,13 +819,13 @@ export function startApp(mode: Mode): void {
     loadTargets((t) => (t.auto ? summarize(t.auto) : openSummaryMenu(t)))
   }
 
-  /** Opens the ▾ menu on the last picked session while it is idle, else on the main click's choice, else the first idle session. */
+  /** Opens the ▾ menu on the last picked session while it is still here, else on the main click's choice, else the first session. */
   function openSummaryMenu(t: SummaryTargets): void {
     const { items, current } = summaryItems(t)
-    const usable = (value: string): number => items.findIndex((i) => i.value === value && !i.disabled)
-    const last = lastSession ? usable(`session:${lastSession}`) : -1
-    const firstIdle = items.findIndex((i) => i.value.startsWith('session:') && !i.disabled)
-    menu = { name: 'summary', active: last >= 0 ? last : current[0] ? usable(current[0]) : firstIdle }
+    const at = (value: string): number => items.findIndex((i) => i.value === value && !i.disabled)
+    const last = lastSession ? at(`session:${lastSession}`) : -1
+    const first = items.findIndex((i) => i.value.startsWith('session:'))
+    menu = { name: 'summary', active: last >= 0 ? last : current[0] ? at(current[0]) : first }
     render()
     focusTrigger('summary')
   }

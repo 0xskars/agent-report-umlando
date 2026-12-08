@@ -151,7 +151,7 @@ const refused =
 test('with no idle session, Summarize starts the newest entry’s agent; the file it writes becomes the summary and both files go', async () => {
   const root = await tempFolder()
   try {
-    const w = await mount({}, { path: root })
+    const w = await mount({}, { path: root, agents: [] })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     const asked = (await w.request('summary.ask', { scope: 'day', day })) as { agent: string; name: string }
@@ -193,7 +193,7 @@ test('the summary tool still saves an asked summary first, and a file written af
     // An ignore file from before summaries is upgraded to cover them.
     await mkdir(`${root}/.umlando`, { recursive: true })
     await writeFile(`${root}/.umlando/.gitignore`, '# Umlando: the large view opens Worklog as a tab; it stays empty and out of git.\nWorklog\n.gitignore\n')
-    const w = await mount({ 'summary.agent': 'claude' }, { path: root })
+    const w = await mount({ 'summary.agent': 'claude' }, { path: root, agents: [] })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'claude', name: day })
@@ -246,7 +246,7 @@ const SESSIONS = [
   { terminalId: 't4', title: 'gemini', agent: 'gemini', state: 'blocked', stateStartedAt: 500 }
 ]
 
-test('Summarize with several idle sessions here lets a person pick; the picked one gets one line and Enter; ▾ lists newest first', async () => {
+test('Summarize with several sessions here lets a person pick, working ones too; the picked one gets one line and Enter; ▾ lists newest first', async () => {
   const root = await tempFolder()
   try {
     const w = await mount({}, { path: root, agents: SESSIONS })
@@ -276,8 +276,12 @@ test('Summarize with several idle sessions here lets a person pick; the picked o
     const [pending] = parsePending(w.host.data().storage[PENDING_KEY])
     assert.deepEqual([pending?.agent, pending?.terminalId, pending?.launched], ['omp', 't3', false])
 
-    // A busy or gone session is refused; a picked idle one or a picked agent is used.
-    await assert.rejects(w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't1' } }), refused(/That session is busy/))
+    // A working session takes it after what it is doing, and its next done does not end the ask; a gone one is refused.
+    assert.deepEqual(await w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't1' } }), { agent: 'claude', name: day })
+    assert.equal((w.host.callsOf('terminal.sendText').at(-1) as { terminalId: string }).terminalId, 't1')
+    await w.emit('agent.status.changed', status('done'))
+    await new Promise((ok) => setTimeout(ok, 80))
+    assert.deepEqual(parsePending(w.host.data().storage[PENDING_KEY]).map((p) => [p.terminalId, p.queued]), [['t1', true]])
     await assert.rejects(w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't7' } }), refused(/That session is gone/))
     assert.deepEqual(await w.request('summary.ask', { scope: 'day', day, target: { kind: 'session', terminalId: 't2' } }), { agent: 'codex', name: day })
     assert.equal((w.host.callsOf('terminal.sendText').at(-1) as { terminalId: string }).terminalId, 't2')
@@ -296,13 +300,13 @@ test('Summarize with several idle sessions here lets a person pick; the picked o
 test('with no idle session, auto starts the agent of the newest logged entry that names one, else claude', async () => {
   const root = await tempFolder()
   try {
-    const w = await mount({}, { path: root, agents: [{ ...BUSY, agent: 'codex', title: 'codex' }] })
+    const w = await mount({}, { path: root, agents: [] })
     const day = dayOf(Date.now())
     await call(await endpoint(w), 'report', { title: 'Plan the release', cwd: root })
     assert.deepEqual(((await w.request('summary.targets')) as { auto: unknown }).auto, { kind: 'new', agent: 'claude' })
     assert.deepEqual(await w.request('summary.ask', { scope: 'day', day }), { agent: 'claude', name: day })
 
-    await w.emit('agent.status.changed', status('working'))
+    await w.emit('agent.status.changed', status('working', { title: 'codex' }))
     assert.deepEqual(((await w.request('summary.targets')) as { auto: unknown }).auto, { kind: 'new', agent: 'codex' })
     assert.deepEqual(await w.request('summary.ask', { scope: 'week', day }), { agent: 'codex', name: summaryName('week', day) })
     assert.deepEqual((w.host.callsOf('agent.launch') as { agent: string }[]).map((l) => l.agent), ['claude', 'codex'])
@@ -315,7 +319,7 @@ test('an ask whose terminal closes, or whose launched session is done without wr
   const root = await tempFolder()
   try {
     const terminals = new Set(['t1', 't9'])
-    const w = await mount({}, { path: root, terminals })
+    const w = await mount({}, { path: root, terminals, agents: [] })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     const log = logFile(`${root}/${SUMMARY_DIR}/${summaryFile('day', day)}`)
@@ -350,7 +354,7 @@ test('an ask whose terminal closes, or whose launched session is done without wr
 test('the one idle session here gets the main click; it is dropped once that session works on it and goes done without writing, not on an earlier done', async () => {
   const root = await tempFolder()
   try {
-    const w = await mount({}, { path: root, agents: SESSIONS.filter((s) => s.terminalId !== 't2') })
+    const w = await mount({}, { path: root, agents: SESSIONS.filter((s) => s.terminalId === 't3') })
     await w.emit('agent.status.changed', status('working'))
     const day = dayOf(Date.now())
     const asking = (): number => parsePending(w.host.data().storage[PENDING_KEY]).length
