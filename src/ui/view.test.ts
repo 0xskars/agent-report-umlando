@@ -35,8 +35,10 @@ import {
   metaParts,
   timelineHtml,
   viewsHtml,
+  summaryHtml,
   whenText
 } from './view'
+import { renderMarkdown } from './markdown'
 
 const at = (h: number, m = 0): number => new Date(2026, 11, 5, h, m).getTime()
 
@@ -355,6 +357,34 @@ test('summary card: the digest line, then the summary or a gist; asking replaces
   const narrowed = cardHtml('Today', digest([fix]), { summary: { scope: 'day', name: '2026-12-05', text: 'All of it', at: 1, agent: 'claude' }, asking: null, expanded: false }, { scope: 'day' }, 'Summary of the whole day')
   assert.match(narrowed, /<p class="card-line">1 entry · 1 project · 45m<\/p><p class="sum-note">Summary of the whole day<\/p><div class="sum">/, 'the digest follows the filters; the stored summary says it covers more')
   assert.ok(!cardHtml('Today', digest([]), { summary: null, asking: null, expanded: false }, { scope: 'day' }).includes('summarize'), 'nothing to summarize')
+})
+
+test('summary labels: the four `###` labels get their kind; other headings stay plain and text stays escaped', () => {
+  const html = summaryHtml(['## acme/web', '### Achieved', '- Login works', '### In progress', '- Search', '### Done', '- [x] Fix it', '### To do', '- [ ] Ship it', '### Notes', '### Done later', '### <b>Done</b>', '- <img src=x onerror=alert(1)>'].join('\n'))
+  assert.ok(html.startsWith('<p class="md-h md-h2">acme/web</p>'))
+  const kinds = [['Achieved', 'achieved'], ['In progress', 'progress'], ['Done', 'done'], ['To do', 'todo']]
+  for (const [label, kind] of kinds) assert.ok(html.includes(`<p class="md-h md-h3 md-kind kind-${kind}">${label}</p>`), label)
+  assert.ok(html.includes('<p class="md-h md-h3">Notes</p>') && html.includes('<p class="md-h md-h3">Done later</p>'), 'other labels stay plain')
+  assert.ok(html.includes('<p class="md-h md-h3">&#60;b&#62;Done&#60;/b&#62;</p>'), 'a label in markup is not a label')
+  assert.ok(html.includes('<li class="d0">&#60;img src=x onerror=alert(1)&#62;</li>') && !html.includes('<img') && !html.includes('<b>'), 'markup stays escaped')
+  const free = '# Notes\n\nSome **work**.\n\n- one\n- [x] two\n\n| a | b |\n| - | - |\n| 1 | 2 |'
+  assert.equal(summaryHtml(free), renderMarkdown(free), 'other markdown renders as before')
+})
+
+test('summary card: a formatted summary leads with its Overview until More; a free-form one shows whole', () => {
+  const d = digest([fix])
+  const text = ['## Overview', '- Login is fixed', '', '## acme/web', '### Done', '- [x] Fix the login loop'].join('\n')
+  const view = (t: string, expanded: boolean) => ({ summary: { scope: 'day' as const, name: '2026-12-05', text: t, at: 1, agent: 'claude' }, asking: null, expanded })
+  const shut = cardHtml('Today', d, view(text, false), { scope: 'day' })
+  assert.match(shut, /<div class="sum is-gist"><div class="md sum-text"><ul class="md-list"><li class="d0">Login is fixed<\/li><\/ul><\/div><\/div><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button>/)
+  assert.ok(!shut.includes('acme/web</p>') && !shut.includes('Overview'), 'only the gist while shut')
+  const open = cardHtml('Today', d, view(text, true), { scope: 'day' })
+  assert.match(open, /<div class="sum is-open"><div class="md sum-text"><p class="md-h md-h2">Overview<\/p><ul class="md-list"><li class="d0">Login is fixed<\/li><\/ul><p class="md-h md-h2">acme\/web<\/p><p class="md-h md-h3 md-kind kind-done">Done<\/p>/)
+  assert.match(open, />Less<\/button>/)
+  const free = '**Login** fixed\n\n- one\n- two'
+  assert.ok(cardHtml('Today', d, view(free, false), { scope: 'day' }).includes(`<div class="sum"><div class="md sum-text">${renderMarkdown(free)}</div></div>`), 'free-form: whole, as before')
+  const only = '## Overview\n- Just this'
+  assert.ok(cardHtml('Today', d, view(only, false), { scope: 'day' }).includes(`<div class="sum"><div class="md sum-text">${summaryHtml(only)}</div></div>`), 'nothing past the Overview: whole')
 })
 
 test('filter pills: project and time menus, presets as minutes, and the quiet third pill', () => {

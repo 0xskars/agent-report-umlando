@@ -191,7 +191,29 @@ const gist = (digest: Digest): string =>
     .map((p) => (p.name === NO_PROJECT ? p.titles[0] : `${p.name}: ${p.titles[0]}`))
     .join(' · ')
 
-/** Eyebrow, the digest line (of what the filters keep), then the agent's summary (clamped) or one muted line; `ask` adds the Summarize link and its ▾ (`menu`: its open list). `whole`: set while filters narrow the digest, it says the stored summary covers more, e.g. "Summary of the whole day". */
+/** The summary format's `###` labels and the kind each one's dot shows. */
+const SUM_KINDS: Readonly<Record<string, string>> = { Achieved: 'achieved', 'In progress': 'progress', Done: 'done', 'To do': 'todo' }
+const SUM_LABEL = /<p class="md-h md-h3">(Achieved|In progress|Done|To do)\s*<\/p>/g
+
+/** A summary as markdown; a `###` reading exactly one of the format's four labels gets its kind class. */
+export const summaryHtml = (text: string): string =>
+  renderMarkdown(text).replace(SUM_LABEL, (_match, label: string) => `<p class="md-h md-h3 md-kind kind-${SUM_KINDS[label]}">${label}</p>`)
+
+const HEADING = /^#{1,6}\s/
+
+/** A formatted summary's `## Overview` body, its gist; null without one or when nothing else follows. */
+function overviewOf(text: string): string | null {
+  const lines = text.split('\n')
+  const start = lines.findIndex((l) => /^##\s+Overview\s*$/.test(l))
+  if (start < 0) return null
+  const next = lines.findIndex((l, i) => i > start && HEADING.test(l))
+  const end = next < 0 ? lines.length : next
+  const body = lines.slice(start + 1, end)
+  const rest = [...lines.slice(0, start), ...lines.slice(end)]
+  return body.some((l) => l.trim()) && rest.some((l) => l.trim()) ? body.join('\n') : null
+}
+
+/** Eyebrow, the digest line (of what the filters keep), then the agent's summary (clamped; a formatted one shows only its Overview until More) or one muted line; `ask` adds the Summarize link and its ▾ (`menu`: its open list). `whole`: set while filters narrow the digest, it says the stored summary covers more, e.g. "Summary of the whole day". */
 export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: { scope: string; menu?: string | null } | null, whole: string | null = null): string {
   const link =
     s.asking !== null
@@ -200,8 +222,9 @@ export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: {
         ? splitHtml(`<button class="link" type="button" data-action="summarize" data-scope="${esc(ask.scope)}">Summarize</button>`, ask.menu ?? null, false, 'is-link')
         : ''
   const note = s.summary && whole ? `<p class="sum-note">${esc(whole)}</p>` : ''
+  const overview = s.summary && !s.expanded ? overviewOf(s.summary.text) : null
   const body = s.summary
-    ? `${note}<div class="sum${s.expanded ? ' is-open' : ''}"><div class="md sum-text">${renderMarkdown(s.summary.text)}</div></div><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>`
+    ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>`
     : digest.entries
       ? `<p class="card-quiet">${esc(gist(digest))}</p>`
       : ''

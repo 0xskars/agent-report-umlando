@@ -203,12 +203,42 @@ const lives: Live[] = todays
   .map((e) => ({ paneKey: e.paneKey!, entryId: e.id, day: e.day, workspaceId: e.workspaceId, terminalId: e.terminalId, agent: e.agent, workingSince: e.startedAt, lastAt: now - 2 * min, closedAt: null, head: null, path: null }))
 
 const summary = [
-  'Busy day across **acme/web**, **acme/api** and **acme/docs**.',
-  '',
-  '- Fixed the login redirect loop and the flaky checkout tests',
-  '- Rate limits are live on the public endpoints',
+  '## Overview',
+  '- Sign-in and checkout are steadier; the public API is rate-limited',
   '- Webhook retries landed; the dead-letter queue is next',
-  '- The v2 migration guide is written; docs search is in progress'
+  '',
+  '## acme/web',
+  '### Achieved',
+  '- Sign-out no longer loops between login and the app',
+  '- The dashboard paints first; charts load as they scroll in',
+  '### In progress',
+  '- Dark mode for the dashboard: theme toggle under way',
+  '### Done',
+  '- [x] Fix the login redirect loop',
+  '- [x] Fix flaky checkout tests',
+  '- [x] Fix the avatar upload on Safari',
+  '- [x] Review the session refactor',
+  '### To do',
+  '- [ ] Merge the session refactor after the cookie lifetime notes',
+  '',
+  '## acme/api',
+  '### Achieved',
+  '- Public endpoints allow 120 requests a minute per key',
+  '### In progress',
+  '- Webhook retries back off up to an hour; no dead-letter queue yet',
+  '### Done',
+  '- [x] Rate-limit the public endpoints',
+  '### To do',
+  '- [ ] Add a dead-letter queue for deliveries that keep failing',
+  '- [ ] Show retries in the webhook log',
+  '',
+  '## acme/docs',
+  '### Achieved',
+  '- The v2 migration guide covers renamed config keys and the new auth flow',
+  '### In progress',
+  '- Docs search: index and search box under way',
+  '### Done',
+  '- [x] Write the v2 migration guide'
 ].join('\n')
 
 const storage: Record<string, unknown> = {

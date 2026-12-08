@@ -346,11 +346,14 @@ export function startApp(mode: Mode): void {
     if (clock) clock.style.setProperty('--hours', clock.dataset.hours ?? '10')
   }
 
-  /** "More" shows only when the summary is cut. */
+  /** "More" shows when the summary is cut or shows only its Overview; a cut one fades at its last line. */
   function fitSummary(root: HTMLElement): void {
     const text = root.querySelector<HTMLElement>('.sum-text')
     const more = root.querySelector<HTMLElement>('.sum-more')
-    if (text && more) more.hidden = !expanded && text.scrollHeight <= text.clientHeight + 1
+    if (!text || !more) return
+    const cut = !expanded && text.scrollHeight > text.clientHeight + 1
+    text.classList.toggle('is-cut', cut)
+    more.hidden = !expanded && !cut && !text.closest('.is-gist')
   }
 
   function summaryView(scope: Scope, name: string): SummaryView {

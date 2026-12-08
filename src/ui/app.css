@@ -15,6 +15,7 @@
   --ring: rgba(59, 120, 231, 0.24);
   --green: #2f9e5b;
   --green-soft: rgba(47, 158, 91, 0.16);
+  --amber: #c98a12;
   --danger: #d1453b;
   --danger-soft: #fdf0ef;
   --shadow: 0 1px 3px rgba(16, 17, 20, 0.06), 0 8px 24px rgba(16, 17, 20, 0.12);
@@ -47,6 +48,7 @@ html.dark[data-appearance='auto'] {
   --ring: rgba(108, 156, 240, 0.32);
   --green: #4fbf7a;
   --green-soft: rgba(79, 191, 122, 0.18);
+  --amber: #e0a540;
   --danger: #ec6a5f;
   --danger-soft: rgba(236, 106, 95, 0.12);
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -811,7 +813,7 @@ html.dark[data-appearance='auto'] .menu-list {
 }
 
 /* A cut summary fades out at its last line. */
-.sum:not(.is-open):has(+ .sum-more:not([hidden])) .sum-text {
+.sum:not(.is-open) .sum-text.is-cut {
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 
@@ -824,6 +826,68 @@ html.dark[data-appearance='auto'] .menu-list {
   margin: 6px 0 0;
   color: var(--text-3);
   font-size: 11.5px;
+}
+
+/* Summaries, point by point: a project per `##`, its parts under small labels with a dot per kind. */
+.sum-text .md-h2 {
+  margin: 10px 0 2px;
+  font-size: 13px;
+}
+
+.sum-text .md-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 1px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sum-text .md-kind::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kind);
+}
+
+.kind-achieved { --kind: var(--accent); }
+.kind-progress { --kind: var(--amber); }
+.kind-done { --kind: var(--green); }
+.kind-todo { --kind: var(--text-3); }
+
+.sum-text .md-list {
+  margin-bottom: 2px;
+}
+
+.sum-text .md-list li {
+  margin: 1px 0;
+}
+
+.sum-text .md-box {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 3px;
+}
+
+.sum-text .md-box svg {
+  width: 9px;
+  height: 9px;
+}
+
+/* Done reads quiet: a green check, no box, no strike. */
+.sum-text .md-task.is-done .md-box {
+  border-color: transparent;
+  background: none;
+  color: var(--green);
+}
+
+.sum-text .md-task.is-done > span:last-child {
+  text-decoration: none;
 }
 
 /* Agents at work */
