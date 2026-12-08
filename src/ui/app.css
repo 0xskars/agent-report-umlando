@@ -817,8 +817,18 @@ html.dark[data-appearance='auto'] .menu-list {
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 
-.sum-more {
+/* More/Less on the left, Copy on the right; Copy keeps its place while More hides. */
+.sum-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   margin-top: 2px;
+}
+
+.sum-foot .copy-btn {
+  height: 22px;
+  margin: 0 -8px 0 auto;
 }
 
 /* While filters narrow the card, the stored summary still covers the whole scope. */

@@ -113,7 +113,7 @@ Every day, week and project has a plain summary: entries, projects, active time 
 
 **▾** beside **Summarize** (on the panel's day card and in the large view's top bar) lists where else it can run: each agent session of the focused workspace, newest first, working ones marked **working**, and **New session** with claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid. The one the main click would use is ticked.
 
-Umlando writes the log to a file the agent reads, such as `.umlando/summaries/day-2026-12-07.log.md`, and the agent writes its summary beside it, `day-2026-12-07.md`. Umlando picks that up within a few seconds, shows it under the plain one and deletes both files. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts.
+Umlando writes the log to a file the agent reads, such as `.umlando/summaries/day-2026-12-07.log.md`, and the agent writes its summary beside it, `day-2026-12-07.md`. Umlando picks that up within a few seconds, shows it under the plain one and deletes both files. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts. **Copy**, beside **More**, copies a written summary as markdown, ready to paste into notes, a chat or a pull request.
 
 A written summary is a résumé of the work, not a change list. It opens with an **Overview** of what the period was about, then has a section per project, busiest first, with up to four parts in this order:
 

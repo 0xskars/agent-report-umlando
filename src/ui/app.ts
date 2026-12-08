@@ -191,8 +191,8 @@ export function startApp(mode: Mode): void {
   let editingTitle = false
   let allFiles = false
   let expanded = false
-  /** Copy feedback: the MCP URL (first run and the Guide) or the Guide's instructions. */
-  let copied: { what: 'url' | 'brief'; result: Copied } | null = null
+  /** Copy feedback: the MCP URL (first run and the Guide), the Guide's instructions or the shown summary. */
+  let copied: { what: 'url' | 'brief' | 'summary'; result: Copied } | null = null
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   /** Tab: the Guide shows in the right column instead of the picked entry. */
   let guideOpen = false
@@ -202,9 +202,9 @@ export function startApp(mode: Mode): void {
   const entriesFor = (d: string): Entry[] => entriesOf.get(d) ?? []
   const working = (): Live[] => lives.filter((l) => l.closedAt === null && l.workingSince !== null)
   const currentId = (): string | null => (mode === 'panel' ? (history[at] ?? null) : selectedId)
-  const copiedFor = (what: 'url' | 'brief'): Copied => (copied?.what === what ? copied.result : null)
+  const copiedFor = (what: 'url' | 'brief' | 'summary'): Copied => (copied?.what === what ? copied.result : null)
 
-  function flashCopied(what: 'url' | 'brief', ok: boolean): void {
+  function flashCopied(what: 'url' | 'brief' | 'summary', ok: boolean): void {
     copied = { what, result: ok ? 'ok' : 'failed' }
     render()
     clearTimeout(copiedTimer)
@@ -362,7 +362,7 @@ export function startApp(mode: Mode): void {
     const waiting = pending.find((p) => p.scope === scope && p.name === name && now - p.at < PENDING_MS && !(summary && summary.at >= p.at))
     const local = asked.get(key)
     const asking = waiting?.agent ?? (local && now - local.at < PENDING_MS ? local.agent : null)
-    return { summary, asking, expanded }
+    return { summary, asking, expanded, copied: copiedFor('summary') }
   }
 
   const workingView = (): { agent: string | null; project: string | null }[] =>
@@ -1067,6 +1067,13 @@ export function startApp(mode: Mode): void {
       case 'copy-brief':
         void copyText(AGENT_BRIEF).then((ok) => flashCopied('brief', ok))
         break
+      case 'copy-summary': {
+        // The card shows the summary of what Summarize would ask for here; copy its markdown.
+        const s = scopeNow()
+        const text = s ? summaries.get(summaryKey(s.scope, s.name))?.text : undefined
+        if (text) void copyText(text).then((ok) => flashCopied('summary', ok))
+        break
+      }
       case 'clear-filter':
         clearFilter(target.dataset.key)
         break

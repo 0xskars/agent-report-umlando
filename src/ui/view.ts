@@ -156,8 +156,8 @@ export function weekStripHtml(strip: readonly StripDay[], today: string): string
     .join('')
 }
 
-/** A summary card's state: the stored summary, the agent asked for one ('' until the worker names it), and whether long text shows whole. */
-export type SummaryView = { summary: Summary | null; asking: string | null; expanded: boolean }
+/** A summary card's state: the stored summary, the agent asked for one ('' until the worker names it), whether long text shows whole, and its Copy feedback. */
+export type SummaryView = { summary: Summary | null; asking: string | null; expanded: boolean; copied?: Copied }
 
 /** Who is writing the summary; hovering turns it into Cancel in the same spot. */
 export function askingHtml(agent: string): string {
@@ -224,7 +224,7 @@ export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: {
   const note = s.summary && whole ? `<p class="sum-note">${esc(whole)}</p>` : ''
   const overview = s.summary && !s.expanded ? overviewOf(s.summary.text) : null
   const body = s.summary
-    ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>`
+    ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>${copyButtonHtml('copy-summary', null, 'Copy the summary as markdown', s.copied ?? null)}</div>`
     : digest.entries
       ? `<p class="card-quiet">${esc(gist(digest))}</p>`
       : ''

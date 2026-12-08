@@ -376,7 +376,7 @@ test('summary card: a formatted summary leads with its Overview until More; a fr
   const text = ['## Overview', '- Login is fixed', '', '## acme/web', '### Done', '- [x] Fix the login loop'].join('\n')
   const view = (t: string, expanded: boolean) => ({ summary: { scope: 'day' as const, name: '2026-12-05', text: t, at: 1, agent: 'claude' }, asking: null, expanded })
   const shut = cardHtml('Today', d, view(text, false), { scope: 'day' })
-  assert.match(shut, /<div class="sum is-gist"><div class="md sum-text"><ul class="md-list"><li class="d0">Login is fixed<\/li><\/ul><\/div><\/div><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button>/)
+  assert.match(shut, /<div class="sum is-gist"><div class="md sum-text"><ul class="md-list"><li class="d0">Login is fixed<\/li><\/ul><\/div><\/div><div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button>/)
   assert.ok(!shut.includes('acme/web</p>') && !shut.includes('Overview'), 'only the gist while shut')
   const open = cardHtml('Today', d, view(text, true), { scope: 'day' })
   assert.match(open, /<div class="sum is-open"><div class="md sum-text"><p class="md-h md-h2">Overview<\/p><ul class="md-list"><li class="d0">Login is fixed<\/li><\/ul><p class="md-h md-h2">acme\/web<\/p><p class="md-h md-h3 md-kind kind-done">Done<\/p>/)
@@ -385,6 +385,20 @@ test('summary card: a formatted summary leads with its Overview until More; a fr
   assert.ok(cardHtml('Today', d, view(free, false), { scope: 'day' }).includes(`<div class="sum"><div class="md sum-text">${renderMarkdown(free)}</div></div>`), 'free-form: whole, as before')
   const only = '## Overview\n- Just this'
   assert.ok(cardHtml('Today', d, view(only, false), { scope: 'day' }).includes(`<div class="sum"><div class="md sum-text">${summaryHtml(only)}</div></div>`), 'nothing past the Overview: whole')
+})
+
+test('summary card: Copy sits beside More for a written summary, carries no text, and shows its states', () => {
+  const d = digest([fix])
+  const view = (copied: 'ok' | 'failed' | null) => ({ summary: { scope: 'day' as const, name: '2026-12-05', text: '**Login** "fixed"', at: 1, agent: 'claude' }, asking: null, expanded: false, copied })
+  const idle = cardHtml('Today', d, view(null), { scope: 'day' })
+  assert.match(idle, /<div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">More<\/button><button class="copy-btn" type="button" data-action="copy-summary" aria-label="Copy the summary as markdown">/)
+  assert.ok(!idle.includes('data-value'), 'the action looks the summary up')
+  assert.match(cardHtml('Today', d, view('ok'), { scope: 'day' }), /<button class="copy-btn is-copied" type="button" data-action="copy-summary"[^>]*>.*Copied<\/span><\/button><\/div>/)
+  const failed = cardHtml('Today', d, view('failed'), { scope: 'day' })
+  assert.match(failed, /<button class="copy-btn is-failed" type="button" data-action="copy-summary"/)
+  assert.ok(failed.includes('Copy failed'))
+  const plain = cardHtml('Today', d, { summary: null, asking: null, expanded: false }, { scope: 'day' })
+  assert.ok(plain.includes('card-quiet') && !plain.includes('copy-summary') && !plain.includes('sum-foot'), 'the plain digest has nothing to copy')
 })
 
 test('filter pills: project and time menus, presets as minutes, and the quiet third pill', () => {

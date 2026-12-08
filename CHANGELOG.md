@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - **▾** beside **Summarize**, on the panel's day card and in the large view's top bar: pick another agent session of the focused workspace (busy ones are shown but can't be picked), or start a new one of claude, codex, omp, opencode, pi, gemini, copilot, amp, cursor or droid.
 - Hover **Asking…** and click **Cancel** to stop waiting for a summary; the agent's terminal stays open.
+- **Copy** beside **More** on a written summary, in the panel's day card and the large view: copies it as markdown, ready to paste into notes, a chat or a pull request.
 
 ### Changed
 
