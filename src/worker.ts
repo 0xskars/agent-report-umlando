@@ -47,7 +47,7 @@ import {
   FALLBACK_AGENT,
   isScope,
   logFile,
-  logText,
+  logFileText,
   NO_PROJECT,
   parsePending,
   parseTarget,
@@ -608,8 +608,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     await mkdir(`${root}/${SUMMARY_DIR}`, { recursive: true })
     // A file left from an earlier ask would pass for the new summary.
     await unlink(file).catch(() => undefined)
-    await writeFile(log, `${logText(entries)}\n`)
-    const prompt = summaryPrompt(scope, name, scopeLabel(scope, day, only), log, file)
+    const label = scopeLabel(scope, day, only)
+    await writeFile(log, logFileText(label, file, scope, name, entries))
+    const prompt = summaryPrompt(scope, name, label, log, file)
     const failed = async (what: string): Promise<never> => {
       await unlink(log).catch(() => undefined)
       throw Object.assign(new Error(what), { code: 'action_failed' })

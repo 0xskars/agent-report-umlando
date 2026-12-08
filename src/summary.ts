@@ -1,4 +1,4 @@
-// Summaries: plain counts of a day, week or project, and the prompt that asks an agent for prose.
+// Summaries: plain counts of a day, week or project, and the brief and prompt that ask an agent for a résumé.
 import { dayOf, record, type Entry, type Status } from './model'
 
 export const SCOPES = ['day', 'week', 'project'] as const
@@ -200,29 +200,120 @@ const time = (ms: number): string => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-/** The work log as compact markdown, for an agent to read. */
-export function logText(entries: readonly Entry[]): string {
-  return [...entries]
-    .sort((a, b) => a.startedAt - b.startedAt)
-    .map((e) => {
-      const where = [e.project ?? e.workspace, e.branch, e.agent, e.kind, e.status].filter(Boolean).join(', ')
-      const lines = [`- ${e.day} ${time(e.startedAt)} ${e.title}${where ? ` (${where})` : ''}`]
-      if (e.body) lines.push(...e.body.split('\n').slice(0, 12).map((l) => `  ${l}`))
-      if (e.files.length) lines.push(`  files: ${e.files.slice(0, 15).join(', ')}${e.files.length > 15 ? ', …' : ''}`)
-      if (e.commits.length) lines.push(`  commits: ${e.commits.slice(0, 8).map((c) => c.subject || c.sha).join('; ')}`)
-      if (e.next.length) lines.push(`  next: ${e.next.join('; ')}`)
-      return lines.join('\n')
-    })
-    .join('\n')
+function entryText(e: Entry): string {
+  const span = `${e.day} ${time(e.startedAt)}–${e.endedAt === null ? 'now' : time(e.endedAt)}`
+  // The state in one word: its status, else `running` without an end, else `ended`.
+  const state = e.status ?? (e.endedAt === null ? 'running' : 'ended')
+  const head = [`${span} (${duration(e.activeMs)}) ${e.title}`, e.branch && `branch ${e.branch}`, e.agent, state].filter(Boolean).join(' · ')
+  const lines = [`- ${head}`]
+  if (e.body) lines.push(...e.body.trimEnd().split('\n').slice(0, 12).map((l) => `  ${l}`))
+  if (e.commits.length) lines.push(`  commits: ${e.commits.slice(0, 8).map((c) => c.subject || c.sha).join('; ')}${e.commits.length > 8 ? '; …' : ''}`)
+  if (e.files.length) lines.push(`  files: ${e.files.length} (${e.files.slice(0, 8).join(', ')}${e.files.length > 8 ? ', …' : ''})`)
+  if (e.next.length) lines.push(`  next: ${e.next.join('; ')}`)
+  return lines.join('\n')
 }
 
-/** What Summarize sends an agent, on one line: `log` is the absolute path of the work log to read, `file` the absolute path to write. */
+/** The work log as compact markdown, for an agent to read: a `##` section per project, busiest first, its entries oldest first. */
+export function logText(entries: readonly Entry[]): string {
+  const projects = new Map<string, { activeMs: number; entries: Entry[] }>()
+  for (const e of [...entries].sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))) {
+    const name = e.project ?? NO_PROJECT
+    const p = projects.get(name) ?? { activeMs: 0, entries: [] }
+    p.activeMs += e.activeMs
+    p.entries.push(e)
+    projects.set(name, p)
+  }
+  return [...projects]
+    .sort(([a, pa], [b, pb]) => pb.activeMs - pa.activeMs || a.localeCompare(b))
+    .map(([name, p]) => `## ${name}\n\n${p.entries.map(entryText).join('\n')}`)
+    .join('\n\n')
+}
+
+const FENCE = '```'
+
+/** What the agent reads first in the log file: the résumé it writes for `label`, its exact format, and where it goes. */
+export function summaryBrief(label: string, file: string, scope: Scope, name: string): string {
+  const what = label.replace(/\s+/g, ' ').trim()
+  return [
+    `# Instructions: a résumé of the work for ${what}`,
+    '',
+    `The work log below covers ${what}. Write a résumé of that work, point by point: what was achieved, what is in progress, what is done and what is still to do. It is not a change list: no file lists, no file or line counts.`,
+    '',
+    '## Format',
+    '',
+    'Markdown, in exactly this shape:',
+    '',
+    `${FENCE}markdown`,
+    '## Overview',
+    '- 1–3 bullets: what this period was about and its headline outcomes.',
+    '',
+    '## <project>',
+    '### Achieved',
+    '- Outcome bullets: what now works, ships, or was decided, and why it matters. No file or line counts.',
+    '### In progress',
+    '- Work still running or left partial/blocked/failed, each with where it stands (blocked: on what).',
+    '### Done',
+    '- [x] One finished task per bullet.',
+    '### To do',
+    '- [ ] Open items, next steps and follow-ups the log names (an entry\'s `next`), plus anything left unfinished.',
+    FENCE,
+    '',
+    'Rules:',
+    '- `## Overview` first, then one `## <project>` section per project, in the order the log lists them (busiest first).',
+    '- The four `###` subsections in this order, spelled exactly `Achieved`, `In progress`, `Done`, `To do`; leave an empty one out.',
+    '- Bullets short (about 20 words at most), concrete, in outcome language.',
+    '- Done uses `- [x]`, To do uses `- [ ]`.',
+    '- No preamble, no closing remarks: the file starts with `## Overview`.',
+    '',
+    'For example:',
+    '',
+    `${FENCE}markdown`,
+    '## Overview',
+    '- Sign-in on the web app works again after sessions expire; API rate limiting is half done.',
+    '',
+    '## acme/web',
+    '### Achieved',
+    '- Expired sessions now return people to the page they asked for, instead of a redirect loop.',
+    '### Done',
+    '- [x] Fix the login redirect loop',
+    '- [x] Move session cookies behind one helper',
+    '### To do',
+    '- [ ] Add an end-to-end test for expired sessions',
+    '',
+    '## acme/api',
+    '### In progress',
+    '- Rate limiting: per-key limits work; burst handling is blocked on the shared cache config.',
+    '### To do',
+    '- [ ] Load test the limiter',
+    FENCE,
+    '',
+    '## Reading the log',
+    '',
+    'Each entry\'s first line ends with its state:',
+    '- `running`: no end yet, so In progress.',
+    '- `partial`, `blocked` or `failed`: In progress, with where it stands (blocked: on what; failed: what broke).',
+    '- `done` or `ended`: Done; when it delivered something meaningful, also an Achieved outcome.',
+    '- Every `next:` item, and whatever unfinished work still lacks: To do.',
+    '',
+    'One task spread over several entries is one bullet. You may run read-only commands in the projects, such as `git show` or `git log`, to understand what an entry achieved. Change nothing: no edits, no commits, no other files.',
+    '',
+    '## Where it goes',
+    '',
+    `Write the résumé to ${file}, and nothing else. If you have the umlando MCP tool \`summary\`, you may call it once with scope "${scope}", name "${name}" and the résumé as \`text\` instead. Then stop.`
+  ].join('\n')
+}
+
+/** The log file an asked agent reads: the brief on top, then the work log. */
+export function logFileText(label: string, file: string, scope: Scope, name: string, entries: readonly Entry[]): string {
+  return `${summaryBrief(label, file, scope, name)}\n\n# Work log\n\n${logText(entries)}\n`
+}
+
+/** What Summarize sends an agent, on one line: `log` is the absolute path of the log file to read, `file` the absolute path to write. */
 export function summaryPrompt(scope: Scope, name: string, label: string, log: string, file: string): string {
   const line = [
-    `Summarize the work log in ${log} for ${label} in short markdown, per project: what got done, where things stand and what is still open; be brief, no preamble.`,
-    `Write it to ${file} and change no other files;`,
-    `if you have the umlando MCP tool \`summary\`, you may call it once with scope "${scope}" and name "${name}" instead.`,
-    'Then stop.'
+    `Read ${log} and follow the instructions at its top to write the résumé of the work for ${label} to ${file}`,
+    `(or, if you have the umlando MCP tool \`summary\`, call it once with scope "${scope}" and name "${name}" instead);`,
+    'change no other files, then stop.'
   ].join(' ')
   return line.replace(/[\r\n]+/g, ' ')
 }

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { newEntry } from './model'
-import { addDays, digest, digestLine, duration, logFile, logText, parsePending, parseTarget, parseTargets, scopeDays, summaryFile, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
+import { addDays, digest, digestLine, duration, logFile, logFileText, logText, parsePending, parseTarget, parseTargets, scopeDays, summaryBrief, summaryFile, summaryName, summaryPrompt, weekDays, weekKey } from './summary'
 
 const at = (h: number, m = 0): number => new Date(2026, 11, 5, h, m).getTime()
 const MIN = 60_000
@@ -53,13 +53,38 @@ test('the summary prompt is one line: the log file to read, the file to write, a
   assert.equal(log, '/work/acme-web/.umlando/summaries/day-2026-12-05.log.md')
   const prompt = summaryPrompt('day', '2026-12-05', 'Saturday 5 December 2026', log, file)
   assert.ok(!/[\r\n]/.test(prompt), 'a terminal gets it as one line')
-  assert.ok(prompt.includes(`Summarize the work log in ${log} for Saturday 5 December 2026 in short markdown`))
-  assert.ok(prompt.includes(`Write it to ${file} and change no other files;`))
-  assert.match(prompt, /call it once with scope "day" and name "2026-12-05" instead\. Then stop\.$/)
+  assert.ok(prompt.includes(`Read ${log} and follow the instructions at its top to write the résumé of the work for Saturday 5 December 2026 to ${file}`))
+  assert.ok(prompt.includes('call it once with scope "day" and name "2026-12-05" instead'))
+  assert.match(prompt, /change no other files, then stop\.$/)
   assert.ok(!summaryPrompt('project', 'acme/web@2026-12-05', 'acme/web\nover the 14 days', log, file).includes('\n'), 'a label never breaks the line')
-  const text = logText(entries)
-  assert.match(text, /- 2026-12-05 09:00 Fix login \(acme\/web, claude, fix, done\)/)
-  assert.match(text, /next: Load test/)
+})
+
+test('the brief asks for a résumé in the four sections, in order, and says where it goes', () => {
+  const file = '/work/acme-web/.umlando/summaries/project-acme-web-2026-12-05.md'
+  const brief = summaryBrief('acme/web\nover the 14 days', file, 'project', 'acme/web@2026-12-05')
+  assert.ok(brief.startsWith('# Instructions: a résumé of the work for acme/web over the 14 days\n'), 'a label stays on one line')
+  assert.ok(brief.includes(`Write the résumé to ${file}`))
+  assert.ok(brief.includes('scope "project", name "acme/web@2026-12-05"'))
+  const order = ['## Overview', '### Achieved', '### In progress', '### Done', '### To do']
+  const where = order.map((heading) => brief.indexOf(`\n${heading}\n`))
+  assert.ok(where.every((i, n) => i > 0 && (n === 0 || i > where[n - 1]!)), `sections in order: ${where.join(', ')}`)
+  for (const state of ['`running`', '`partial`', '`done`', '`next:`']) assert.ok(brief.includes(state), state)
+  const whole = logFileText('Saturday 5 December 2026', file, 'day', '2026-12-05', entries)
+  assert.ok(whole.startsWith(summaryBrief('Saturday 5 December 2026', file, 'day', '2026-12-05')))
+  assert.ok(whole.includes('\n\n# Work log\n\n## acme/web\n'))
+})
+
+test('the work log groups entries by project, busiest first, each with its span, state and next steps', () => {
+  const running = { ...entries[2]!, endedAt: null, branch: 'cookies', files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts', 'h.ts', 'i.ts'] }
+  const ended = { ...entries[0]!, endedAt: at(10, 30) }
+  const text = logText([running, entries[1]!, ended])
+  assert.deepEqual(text.match(/^## .+$/gm), ['## acme/web', '## acme/api'], 'acme/web has the most active time')
+  assert.match(text, /^- 2026-12-05 09:00–10:30 \(1h 30m\) Fix login · claude · done$/m)
+  assert.match(text, /^- 2026-12-05 14:00–now \(42m\) Cookie refactor · branch cookies · claude · running$/m)
+  assert.ok(text.indexOf('Fix login') < text.indexOf('Cookie refactor'), 'oldest first within a project')
+  assert.match(text, /^- 2026-12-05 11:00–\S+ \(1h\) Rate limit · codex · partial\n {2}next: Load test$/m)
+  assert.match(text, /^ {2}files: 9 \(a\.ts, b\.ts, c\.ts, d\.ts, e\.ts, f\.ts, g\.ts, h\.ts, …\)$/m)
+  assert.equal(logText([newEntry('4', at(8), { title: 'Notes', activeMs: MIN })]).split('\n')[0], '## No project')
 })
 
 test('targets: a session by terminal or a new session of an agent; auto is a setting, not an agent', () => {

@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Summarize** runs in an agent session of the focused workspace, working or not: the request arrives as one line and the log as a file in `.umlando/summaries/`. With several sessions there, **▾** opens so you pick yours; with none, it starts a new session. **Asking…** names the agent that got it.
 - **Summary agent** now picks only the agent a new session starts with. Its new default, **Auto**, takes the agent of your newest logged entry, else claude; gemini, cursor and droid join the list.
 - `.umlando/.gitignore` now keeps everything in `.umlando/` out of git; one written by an older version is updated on its own.
+- Written summaries are a résumé per project: **Achieved**, **In progress**, **Done** and **To do**, after a short **Overview**, instead of a list of changes.
 
 ### Fixed
 

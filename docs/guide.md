@@ -115,6 +115,15 @@ Every day, week and project has a plain summary: entries, projects, active time 
 
 Umlando writes the log to a file the agent reads, such as `.umlando/summaries/day-2026-12-07.log.md`, and the agent writes its summary beside it, `day-2026-12-07.md`. Umlando picks that up within a few seconds, shows it under the plain one and deletes both files. An agent with the `umlando` MCP server may send it through the `summary` tool instead; whichever comes first counts.
 
+A written summary is a résumé of the work, not a change list. It opens with an **Overview** of what the period was about, then has a section per project, busiest first, with up to four parts in this order:
+
+- **Achieved**: outcomes, what now works, ships or was decided, and why it matters.
+- **In progress**: work still running, or left partial, blocked or failed, with where it stands.
+- **Done**: each finished task, ticked.
+- **To do**: open items and next steps, from what agents named as `next` and from unfinished work.
+
+Parts with nothing in them are left out. The log file tells the agent this format and how to sort each entry; the agent may look at the projects' git history to see what an entry achieved, but changes nothing except the summary file.
+
 While it waits, the card says **Asking claude…** (or whichever agent got it); hover it and click **Cancel** to stop waiting. The agent's terminal stays open. Umlando also stops waiting when that terminal closes, when a session it started finishes without writing a summary, or after 15 minutes, even across a restart of Orca.
 
 ## Settings

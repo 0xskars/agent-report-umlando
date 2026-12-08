@@ -31,13 +31,14 @@ export const TOOLS = [
   {
     name: 'summary',
     title: 'Write a summary',
-    description: 'Store a summary Umlando asked you to write. Only use it when a prompt asks for it, with the scope and name it gives.',
+    description:
+      'Store a summary Umlando asked you to write: a résumé of the work, not a change list, with `## Overview` and then per project `### Achieved`, `### In progress`, `### Done` and `### To do`. Only use it when a prompt asks for it, with the scope and name it gives.',
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', enum: ['day', 'week', 'project'] },
         name: { type: 'string' },
-        text: { type: 'string', maxLength: BODY_MAX, description: 'The summary, in markdown.' }
+        text: { type: 'string', maxLength: BODY_MAX, description: 'The résumé in markdown: `## Overview`, then a `## <project>` section each with `### Achieved`, `### In progress`, `### Done`, `### To do` in that order, empty ones left out.' }
       },
       required: ['scope', 'name', 'text']
     }
