@@ -79,14 +79,13 @@ const OLD_IGNORE_TEXT = '# Umlando: the large view opens Worklog as a tab; it st
 /** Storage key of the flag set once the panel has asked whether to show the Guide. */
 export const GUIDE_SEEN_KEY = 'guide.seen'
 
-/** Agents `agent.resume` takes. */
+/** Agents `agent.resume` takes; a plain set, so the typings of an older or newer Orca still compile. */
 type ResumeAgent = HostParams<'agent.resume'>['agent']
-const RESUMABLE: Record<ResumeAgent, true> = {
-  claude: true, codebuddy: true, codex: true, qoder: true, 'qoder-cn': true, 'qwen-code': true, antigravity: true, opencode: true,
-  opencode2: true, pi: true, 'mimo-code': true, droid: true, grok: true, devin: true, omp: true, 'prime-agent': true, copilot: true,
-  cursor: true, kimi: true, muse: true, zcode: true, dsh: true, jcode: true, kiro: true, hermes: true, gemini: true
-}
-const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && Object.hasOwn(RESUMABLE, agent)
+const RESUMABLE: ReadonlySet<string> = new Set([
+  'claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok',
+  'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes', 'gemini'
+])
+const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && RESUMABLE.has(agent)
 
 const PLACES_TTL_MS = 5000
 const STATUS_REFRESH_MS = 10 * 60_000
