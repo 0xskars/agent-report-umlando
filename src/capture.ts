@@ -1,7 +1,8 @@
 // Turns agent status changes and tool calls into work spans: one entry per stretch of work in a pane.
-import { cleanTitle, COMMITS_MAX, dayOf, FILES_MAX, newEntry, record, type Commit, type Entry, type Status } from './model'
+import { words } from './grouping'
+import { cleanTitle, COMMITS_MAX, dayOf, FILES_MAX, newEntry, record, type Commit, type Entry, type Report, type Status } from './model'
 
-/** Work that resumes within this long after a pane went done continues the same entry. */
+/** Keep closed spans briefly for late reports, never to reopen them. */
 export const GAP_MS = 30 * 60_000
 /** An open span that heard nothing for this long is closed at its last word. */
 export const STALE_MS = 12 * 60 * 60_000
@@ -24,6 +25,10 @@ export type Live = {
   /** Git HEAD when the span started, to find its commits and files. */
   head: string | null
   path: string | null
+  shared?: boolean
+  hookWorkspace?: string
+  dirty?: string[]
+  stateAt?: number
 }
 
 export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
@@ -36,6 +41,8 @@ export type StatusChange = {
   title?: string
   terminalId?: string
   sessionId?: string
+  runId?: string
+  stateAt?: number
 }
 
 /** Where a pane runs, from Orca's workspace list. */
@@ -68,7 +75,11 @@ export function parseLives(value: unknown): Live[] {
         lastAt: v.lastAt,
         closedAt: n(v.closedAt),
         head: s(v.head),
-        path: s(v.path)
+        path: s(v.path),
+        ...(v.shared === true && { shared: true }),
+        ...(typeof v.hookWorkspace === 'string' && { hookWorkspace: v.hookWorkspace }),
+        ...(Array.isArray(v.dirty) && { dirty: v.dirty.filter((f): f is string => typeof f === 'string') }),
+        ...(typeof v.stateAt === 'number' && { stateAt: v.stateAt })
       }
     ]
   })
@@ -103,7 +114,7 @@ export type StepContext = {
 const span = (live: Live, now: number): number => (live.workingSince === null ? 0 : Math.max(0, now - live.workingSince))
 
 function retitle(entry: Entry, title: string | undefined): Entry {
-  if (entry.source === 'agent' || !title) return entry
+  if (entry.source === 'agent' || entry.edited || !title) return entry
   const clean = cleanTitle(title, entry.agent, entry.workspace)
   return clean && clean !== entry.title ? { ...entry, title: clean } : entry
 }
@@ -117,42 +128,43 @@ const fallbackTitle = (agent: string | null, place: Place | null): string =>
  */
 export function stepStatus(prev: { live: Live; entry: Entry } | null, change: StatusChange, ctx: StepContext): Step | null {
   const { now } = ctx
+  if (prev && now < (prev.live.stateAt ?? prev.live.lastAt)) return null
+  if (prev && conflicts(prev.entry, change)) {
+    if (change.state !== 'working') return null
+    prev = null
+  }
   if (prev && prev.live.closedAt === null) {
     const { live, entry } = prev
+    const terminalId = change.terminalId ?? entry.terminalId
+    const sessionId = change.sessionId ?? entry.sessionId
+    const runId = change.runId ?? entry.runId
+    const identityChanged = terminalId !== entry.terminalId || sessionId !== entry.sessionId || runId !== entry.runId
+    const next = { ...live, terminalId, lastAt: now, stateAt: change.stateAt ?? now }
+    const identified = { ...entry, terminalId, sessionId, ...(runId && { runId }) }
     if (change.state === 'working') {
       const titled = retitle(entry, change.title)
-      if (live.workingSince !== null && titled === entry) return null
-      return {
-        live: { ...live, workingSince: live.workingSince ?? now, lastAt: now },
-        entry: { ...titled, terminalId: change.terminalId ?? titled.terminalId, sessionId: change.sessionId ?? titled.sessionId },
-        created: false,
-        ended: false
-      }
+      if (live.workingSince !== null && titled === entry && !identityChanged) return null
+      const resumed = { ...identified, title: titled.title }
+      if (titled !== entry && !entry.capturedTitle && !entry.title.endsWith(` in ${entry.workspace}`)) resumed.capturedTitle = entry.title
+      delete resumed.paused
+      return { live: { ...next, workingSince: live.workingSince ?? now }, entry: resumed, created: false, ended: false }
     }
     const activeMs = entry.activeMs + span(live, now)
     if (change.state === 'done') {
+      delete identified.paused
+      const titled = entry.title === fallbackTitle(entry.agent, ctx.place) || entry.title.endsWith(` in ${entry.workspace}`) ? retitle(identified, change.title) : identified
       return {
-        live: { ...live, workingSince: null, lastAt: now, closedAt: now },
-        entry: { ...retitle(entry, change.title), activeMs, endedAt: now, status: entry.status ?? statusOf(change.outcome), sessionId: change.sessionId ?? entry.sessionId },
+        live: { ...next, workingSince: null, closedAt: now },
+        entry: { ...titled, activeMs, endedAt: now, status: entry.status ?? statusOf(change.outcome), ...(change.outcome && { outcome: change.outcome }) },
         created: false,
         ended: true
       }
     }
-    if (live.workingSince === null) return null
-    return { live: { ...live, workingSince: null, lastAt: now }, entry: { ...entry, activeMs }, created: false, ended: false }
+    if (live.workingSince === null && entry.paused === change.state && !identityChanged) return null
+    return { live: { ...next, workingSince: null }, entry: { ...identified, activeMs, paused: change.state }, created: false, ended: false }
   }
 
-  if (change.state !== 'working') return null
-
-  if (prev && prev.live.closedAt !== null && now - prev.live.closedAt <= GAP_MS && dayOf(now) === prev.live.day) {
-    return {
-      live: { ...prev.live, workingSince: now, lastAt: now, closedAt: null },
-      entry: { ...retitle(prev.entry, change.title), endedAt: null, status: null },
-      created: false,
-      ended: false
-    }
-  }
-
+  if (change.state !== 'working' || (prev && now <= prev.live.lastAt)) return null
   const id = ctx.newId()
   const { place, agent } = ctx
   const entry = retitle(
@@ -166,7 +178,8 @@ export function stepStatus(prev: { live: Live; entry: Entry } | null, change: St
       agent,
       paneKey: change.paneKey,
       terminalId: change.terminalId ?? null,
-      sessionId: change.sessionId ?? null
+      sessionId: change.sessionId ?? null,
+      ...(change.runId && { runId: change.runId })
     }),
     change.title
   )
@@ -180,6 +193,7 @@ export function stepStatus(prev: { live: Live; entry: Entry } | null, change: St
       agent,
       workingSince: now,
       lastAt: now,
+      stateAt: change.stateAt ?? now,
       closedAt: null,
       head: ctx.head,
       path: place?.path ?? null
@@ -190,7 +204,7 @@ export function stepStatus(prev: { live: Live; entry: Entry } | null, change: St
   }
 }
 
-/** Closes spans that went quiet, and forgets ended ones too old to resume. */
+/** Closes spans that went quiet and expires late-report candidates. */
 export function sweep(lives: readonly Live[], now: number): { keep: Live[]; stale: Live[] } {
   const keep: Live[] = []
   const stale: Live[] = []
@@ -209,8 +223,12 @@ export function overlapsOthers(lives: readonly Live[], live: Live, startedAt: nu
 }
 
 /** An entry whose span went quiet, ended at its last word. */
-export const closeStale = (entry: Entry, live: Live): Entry =>
-  entry.endedAt !== null ? entry : { ...entry, endedAt: live.lastAt, activeMs: entry.activeMs + (live.workingSince === null ? 0 : Math.max(0, live.lastAt - live.workingSince)) }
+export function closeStale(entry: Entry, live: Live): Entry {
+  if (entry.endedAt !== null) return entry
+  const closed = { ...entry, endedAt: live.lastAt, activeMs: entry.activeMs + span(live, live.lastAt) }
+  delete closed.paused
+  return closed
+}
 
 const EDIT_TOOLS = /^(edit|write|multiedit|notebookedit|apply_patch|str_replace|create_file|patch)$/i
 
@@ -232,36 +250,68 @@ export function editedFile(tool: string, input: unknown, root: string | null): s
 export function withWork(entry: Entry, work: { files?: readonly string[]; commits?: readonly Commit[] }): Entry {
   const files = [...new Set([...entry.files, ...(work.files ?? [])])].slice(0, FILES_MAX)
   const seen = new Set(entry.commits.map((c) => c.sha))
-  const commits = [...(work.commits ?? []).filter((c) => !seen.has(c.sha)), ...entry.commits].slice(0, COMMITS_MAX)
-  return files.length === entry.files.length && commits.length === entry.commits.length ? entry : { ...entry, files, commits }
+  const added = (work.commits ?? []).filter((c) => !seen.has(c.sha) && seen.add(c.sha))
+  return files.length === entry.files.length && !added.length ? entry : { ...entry, files, commits: [...added, ...entry.commits].slice(0, COMMITS_MAX) }
 }
 
-/**
- * The span a report belongs to: in its workspace, the one working now, else one still open, else
- * the latest that ended within the gap. Without a workspace, only a single working span counts.
- */
-export function reportTarget(lives: readonly Live[], workspaceId: string | null, now: number): Live | null {
-  const latest = (list: Live[]): Live | null => list.sort((a, b) => b.lastAt - a.lastAt)[0] ?? null
-  if (!workspaceId) {
-    const working = lives.filter((l) => l.closedAt === null && l.workingSince !== null)
-    return working.length === 1 ? working[0]! : null
-  }
-  const mine = lives.filter((l) => l.workspaceId === workspaceId)
-  return (
-    latest(mine.filter((l) => l.closedAt === null && l.workingSince !== null)) ??
-    latest(mine.filter((l) => l.closedAt === null)) ??
-    latest(mine.filter((l) => l.closedAt !== null && now - l.closedAt <= GAP_MS))
-  )
+export type Candidate = { live: Live; entry: Entry }
+
+/** A reused terminal or pane is not proof that this is the same run. */
+export function conflicts(entry: Entry, change: Pick<StatusChange, 'sessionId' | 'terminalId' | 'runId'> & { workspaceId?: string | null }): boolean {
+  return (['sessionId', 'terminalId', 'runId', 'workspaceId'] as const).some((k) => entry[k] && change[k] && entry[k] !== change[k])
+}
+
+/** Only unique, compatible evidence counts; never rank concurrent agents by recency. */
+export function reportTarget(candidates: readonly Candidate[], place: Place | null, now: number, report: Report, agent: string | null, nested: string | null): Candidate | null {
+  const matches = candidates.filter(({ live, entry }) => {
+    if (report.cwd && !place) return false
+    if (place && place.workspaceId !== entry.workspaceId) return false
+    if (agent && entry.agent && entry.agent !== agent) return false
+    if (live.closedAt !== null && (now - live.closedAt > GAP_MS || now < live.closedAt)) return false
+    if (live.lastAt > now || conflicts(entry, report)) return false
+    if (report.paneKey && report.paneKey !== entry.paneKey) return false
+    const identity = Boolean(report.paneKey || (report.sessionId && entry.sessionId) || (report.runId && entry.runId))
+    if (!identity && (!place || dayOf(now) !== entry.day)) return false
+    if (place?.kind === 'folder') {
+      const roots = new Set(entry.files.map((f) => f.split('/')[0]))
+      if (nested && roots.size && (!roots.has(nested) || roots.size !== 1) && entry.project === place.project) return false
+      if (!identity && (!nested || (!roots.has(nested) && entry.project !== nested))) return false
+    }
+    return true
+  })
+  const runs = report.runId ? matches.filter(({ entry }) => entry.runId === report.runId) : []
+  const exact = runs.length ? runs : matches.filter(({ entry }) => report.sessionId && entry.sessionId === report.sessionId)
+  const pool = exact.length ? exact : matches
+  const title = words(report.title)
+  const titled = pool.filter(({ entry }) => {
+    const tokens = words(entry.title)
+    let count = 0
+    for (const t of title) if (tokens.has(t)) count++
+    return count >= 2 || (count === 1 && (title.size === 1 || tokens.size === 1))
+  })
+  if (titled.length === 1 && (pool.length === 1 || exact.length || report.paneKey || nested)) return titled[0]!
+  if (pool.length !== 1) return null
+  const hit = pool[0]!
+  if (exact.length || report.paneKey || nested) return hit
+  if (hit.live.closedAt !== null || hit.live.workingSince === null) return null
+  return hit.entry.title.endsWith(` in ${hit.entry.workspace}`) || !words(hit.entry.title).size ? hit : null
 }
 
 /** The workspace a path is in: the longest workspace path that holds it. */
 export function placeOfPath<P extends { path: string }>(places: readonly P[], cwd: string): P | null {
-  const norm = (p: string): string => p.replace(/[\\/]+$/, '')
+  const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
   const target = norm(cwd)
   let best: P | null = null
+  let length = -1
   for (const place of places) {
-    const root = norm(place.path)
-    if ((target === root || target.startsWith(`${root}/`)) && (!best || root.length > norm(best.path).length)) best = place
+    const real = record(place).real
+    const root = norm(typeof real === 'string' ? real : place.path)
+    if (target !== root && !target.startsWith(`${root}/`)) continue
+    if (root.length === length) best = null
+    else if (root.length > length) {
+      best = place
+      length = root.length
+    }
   }
   return best
 }

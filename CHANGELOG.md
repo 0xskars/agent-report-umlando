@@ -2,6 +2,23 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- **Grouped** brings related activities together locally, with status counts, active time and expandable original entries. **Timeline** restores chronological order. Separate a mistaken group or reset to local grouping.
+- **Organize with AI** previews the filtered metadata before you choose a new Orca agent session and send it. Review the proposed names and groups before applying them.
+
+### Changed
+
+- The sidebar and **Day**, **Days** and **Project** views show shared details once per group. Expand a task to inspect or edit each activity, or pick one on the day clock.
+- Each completed run keeps its own entry. Older entries stay intact; previously combined work cannot be split retroactively.
+
+### Fixed
+
+- A new run no longer overwrites the last task in a pane. Reports do not overwrite other reports or manual edits. Ambiguous reports stay separate, and retries with an ID do not count twice.
+- Pauses, late status events, reused panes and overlapping agents no longer silently add waiting time or assign shared workspace changes to every agent.
+
 ## [0.1.4] - 2026-12-08
 
 ### Added

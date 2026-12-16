@@ -44,17 +44,13 @@ test('a bad report says what to fix', () => {
   }
 })
 
-test('a report retitles the entry and adds to the body, labels and links of earlier reports', () => {
-  const auto = newEntry('a', Date.now(), { title: 'Working', labels: ['web'] })
+test('a report fills a capture exactly once, preserving the original title, labels and work', () => {
+  const auto = newEntry('a', Date.now(), { title: 'Working', paneKey: 'p', labels: ['web'], files: ['a.ts'] })
   const first = applyReport(auto, { title: 'Fix login', body: 'One.', labels: ['auth'], status: 'partial' })
-  assert.equal(first.source, 'agent')
-  assert.equal(first.body, 'One.')
-  const second = applyReport(first, { title: 'Fix login loop', body: 'Two.', labels: ['auth'], links: ['https://x.dev'] })
-  assert.equal(second.title, 'Fix login loop')
-  assert.equal(second.body, 'One.\n\nTwo.')
-  assert.equal(second.status, 'partial')
-  assert.deepEqual(second.labels, ['web', 'auth'])
-  assert.deepEqual(second.links, ['https://x.dev'])
+  assert.deepEqual([first.source, first.title, first.capturedTitle, first.body, first.files, first.labels], ['agent', 'Fix login', 'Working', 'One.', ['a.ts'], ['web', 'auth']])
+  assert.throws(() => applyReport(first, { title: 'Fix upload' }), /already/)
+  assert.throws(() => parseReport({ title: 'Upload', cwd: './app' }), /absolute/)
+  assert.throws(() => parseReport({ title: 'Upload', sessionId: 4 }), /sessionId/)
 })
 
 test('stored entries survive missing fields and drop broken ones', () => {

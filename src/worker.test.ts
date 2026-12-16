@@ -4,7 +4,8 @@ import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { LIVE_KEY, parseLives } from './capture'
-import { dayKey, dayOf, parseEntries, PROJECTS_KEY, type Entry } from './model'
+import { dayKey, dayOf, newEntry, parseEntries, PROJECTS_KEY, type Entry } from './model'
+import { ORGANIZE_MS, type Preview } from './organize'
 import { logFile, parsePending, parseSummary, PENDING_KEY, PENDING_MS, SUMMARY_DIR, summaryFile, summaryKey, summaryName } from './summary'
 import * as workerModule from './worker'
 
@@ -14,12 +15,13 @@ afterEach(() => worker?.deactivate())
 const WORKSPACE = { id: 'ws-web', kind: 'worktree', name: 'acme-web', project: 'acme/web', projectId: 'p1', path: '/nonexistent/acme-web', branch: 'fix/login', hostId: 'local' }
 
 /** `path` puts the focused workspace in a real folder; `storage` is what the worker finds on start; `agents` are the focused workspace's sessions; `terminals` the ids `terminal.list` names, changed as a test goes. */
-type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[]; path?: string; storage?: Record<string, JsonValue>; agents?: Record<string, unknown>[]; terminals?: Set<string> }
+type Extra = { workspaces?: Record<string, unknown>[]; sessions?: Record<string, unknown>[]; path?: string; storage?: Record<string, JsonValue>; agents?: Record<string, unknown>[]; terminals?: Set<string>; timeout?: number; failLaunch?: boolean; focusedId?: string }
 
 const BUSY = { terminalId: 't1', title: 'claude', agent: 'claude', state: 'working', stateStartedAt: 0 }
 
 async function mount(settings: Record<string, boolean | string> = {}, extra: Extra = {}): Promise<TestWorker> {
   workerModule.options.port = 0
+  workerModule.options.organizeMs = extra.timeout ?? ORGANIZE_MS
   workerModule.options.pollMs = 5
   workerModule.options.graceMs = 20
   const agents = extra.agents ?? [BUSY]
@@ -29,10 +31,13 @@ async function mount(settings: Record<string, boolean | string> = {}, extra: Ext
     storage: extra.storage,
     results: {
       'workspace.list': { workspaces: [{ ...WORKSPACE, path: extra.path ?? WORKSPACE.path }, ...(extra.workspaces ?? [])], truncated: false },
-      'workspace.readContext': { workspaceId: 'ws-web', branch: 'fix/login', displayName: 'acme-web', terminals: [] },
+      'workspace.readContext': () => ({ workspaceId: extra.focusedId ?? 'ws-web', branch: 'fix/login', displayName: 'acme-web', terminals: [] }),
       'agents.list': { agents },
       'agent.listSessions': { sessions: extra.sessions ?? [], truncated: false },
-      'agent.launch': { terminalId: 't9' },
+      'agent.launch': () => {
+        if (extra.failLaunch) throw new Error('Agent unavailable')
+        return { terminalId: 't9' }
+      },
       'terminal.list': () => ({ terminals: [...terminals].map((id) => ({ id })), truncated: false }),
       'terminal.sendText': { accepted: true },
       'statusBar.update': { ok: true }
@@ -49,11 +54,11 @@ async function endpoint(w: TestWorker): Promise<string> {
   return info.url
 }
 
-async function call(url: string, name: string, args: unknown, headers: Record<string, string> = {}): Promise<{ status: number; text?: string; isError?: boolean }> {
+async function call(url: string, name: string, args: unknown, headers: Record<string, string> = {}, meta: Record<string, string> = {}): Promise<{ status: number; text?: string; isError?: boolean }> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } })
   })
   if (response.status !== 200) return { status: response.status }
   const body = (await response.json()) as { result: { content: { text: string }[]; isError?: boolean } }
@@ -485,6 +490,232 @@ test('while two agents work in the same folder, a commit labels neither entry; o
     }
   } finally {
     await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('a reused pane, duplicate and out-of-order statuses preserve both sessions and count only work', async () => {
+  const w = await mount()
+  const start = new Date(2026, 11, 5, 10).getTime()
+  const emit = (state: 'working' | 'waiting' | 'done', sessionId: string, ms: number, title = 'Login') =>
+    w.emit('agent.status.changed', status(state, { sessionId, receivedAt: start + ms, title }))
+  await emit('working', 'a', 0)
+  await emit('waiting', 'a', 1000)
+  await emit('working', 'a', 500)
+  await emit('working', 'b', 4000, 'Dashboard')
+  await emit('done', 'a', 4500)
+  await emit('working', 'b', 4000, 'Dashboard')
+  await emit('done', 'b', 6000)
+  await emit('done', 'b', 6100)
+  await emit('working', 'b', 6500, 'Upload')
+  await emit('done', 'b', 7000)
+  const rows = parseEntries(w.host.data().storage[dayKey(dayOf(start))])
+  assert.deepEqual(rows.map((e) => [e.title, e.sessionId, e.activeMs, e.endedAt]), [
+    ['Login', 'a', 1000, start + 1000], ['Dashboard', 'b', 2000, start + 6000], ['Upload', 'b', 500, start + 7000]
+  ])
+})
+
+test('parallel reports use session metadata, keep distinct reports, dedupe retries across restart and respect manual edits', async () => {
+  const w = await mount({}, { agents: [BUSY, { ...BUSY, terminalId: 't2' }] })
+  const url = await endpoint(w)
+  await w.emit('agent.status.changed', status('working', { sessionId: 'a' }))
+  await w.emit('agent.status.changed', status('working', { paneKey: 'p2', terminalId: 't2', sessionId: 'b' }))
+  const args = { title: 'Fix login redirect', cwd: WORKSPACE.path }
+  await call(url, 'report', args)
+  assert.deepEqual(today(w).map((e) => e.source), ['auto', 'auto', 'agent'])
+  const meta = { 'ai.claude/other': 'ignore', 'ai.claude/sessionID': 'a' }
+  const first = { ...args, reportId: 'one', body: 'Original', status: 'blocked', next: ['Confirm redirect'] }
+  await call(url, 'report', first, {}, meta)
+  await call(url, 'report', { ...args, title: 'Check avatar uploads', body: 'Separate' }, {}, meta)
+  await w.emit('agent.status.changed', status('done', { sessionId: 'a', mainAgent: { state: 'done', outcome: 'success', stateStartedAt: Date.now() } }))
+  const [a, b] = today(w)
+  assert.deepEqual([a!.body, a!.status, a!.outcome, a!.next, b!.source], ['Original', 'blocked', 'success', ['Confirm redirect'], 'auto'])
+  assert.equal(today(w)[3]!.activeMs, 0)
+  await w.request('entries.update', { id: b!.id, day: b!.day, title: 'My title' })
+  await call(url, 'report', { ...args, sessionId: 'b' })
+  assert.equal(today(w)[1]!.title, 'My title')
+  const storage = w.host.data().storage as Record<string, JsonValue>
+  await w.deactivate()
+  const restored = await mount({}, { storage })
+  const retry = await call(await endpoint(restored), 'report', first, {}, meta)
+  assert.match(retry.text!, /Already logged/)
+  assert.equal(today(restored).length, 5)
+})
+
+test('listed task metadata and tool paths survive a workspace alias; a replay cannot attach to the next run', async () => {
+  const w = await mount({}, { agents: [{ ...BUSY, sessionId: 'acme-s', task: { title: 'Improve navigation' } }] })
+  const start = Date.now()
+  const place = { workspaceListId: WORKSPACE.id, workspaceId: 'alias', title: 'claude' }
+  await w.emit('agent.status.changed', status('working', { ...place, receivedAt: start }))
+  const edit = { agent: 'claude', workspaceId: 'alias', terminalId: 't1', tool: 'Edit', input: { file_path: 'sidebar.ts' }, callId: 'edit-1' }
+  await w.hooks.fire('agent.tool.after', edit)
+  await w.emit('agent.status.changed', status('done', { ...place, receivedAt: start + 1000 }))
+  await w.emit('agent.status.changed', status('working', { ...place, receivedAt: start + 2000, title: 'Upload avatar' }))
+  await w.hooks.fire('agent.tool.after', edit)
+  await w.emit('agent.status.changed', status('done', { ...place, receivedAt: start + 3000 }))
+  assert.deepEqual(today(w).map((e) => [e.title, e.sessionId, e.files]), [
+    ['Improve navigation', 'acme-s', ['sidebar.ts']], ['Upload avatar', 'acme-s', []]
+  ])
+})
+
+test('older live records still close after restart, without charging the quiet or waiting interval', async () => {
+  const now = Date.now()
+  const start = now - 14 * 60 * 60_000
+  const day = dayOf(start)
+  const entry = newEntry('old', start, { title: 'Earlier activity', paneKey: 'old', activeMs: 1000 })
+  const live = { day, paneKey: 'old', entryId: 'old', workingSince: start, lastAt: start + 2000 }
+  const w = await mount({}, { storage: { [dayKey(day)]: [entry], [LIVE_KEY]: [live] } })
+  await until(() => parseLives(w.host.data().storage[LIVE_KEY]).length === 0, 'quiet span closed')
+  const [closed] = parseEntries(w.host.data().storage[dayKey(day)])
+  assert.deepEqual([closed!.activeMs, closed!.endedAt, closed!.status], [3000, start + 2000, null])
+})
+
+test('an upgrade preserves unmarked edits on a live 0.1 capture through new statuses and reports', async () => {
+  const now = Date.now()
+  const day = dayOf(now)
+  const entry = newEntry('legacy', now, { title: 'My edited title', paneKey: 'pane-1', sessionId: 'old', workspaceId: WORKSPACE.id, next: ['Keep this'] })
+  const live = { day, paneKey: 'pane-1', entryId: entry.id, workspaceId: WORKSPACE.id, workingSince: now, lastAt: now }
+  const w = await mount({}, { storage: { [dayKey(day)]: [entry], [LIVE_KEY]: [live] } })
+  const url = await endpoint(w)
+  await call(url, 'report', { title: 'Report before status', sessionId: 'old', cwd: WORKSPACE.path })
+  await w.emit('agent.status.changed', status('working', { sessionId: 'old' }))
+  await w.emit('agent.status.changed', status('done', { sessionId: 'old' }))
+  await call(url, 'report', { title: 'Report after status', sessionId: 'old', cwd: WORKSPACE.path })
+  const rows = parseEntries(w.host.data().storage[dayKey(day)])
+  assert.deepEqual(rows.map((e) => e.title), ['My edited title', 'Report before status', 'Report after status'])
+  assert.deepEqual(rows[0]!.next, ['Keep this'])
+  assert.equal(rows[0]!.source, 'auto')
+  assert.ok(rows[0]!.endedAt !== null)
+})
+
+test('late report for a prior session enriches that capture without affecting the current pane', async () => {
+  const w = await mount()
+  const now = Date.now()
+  const url = await endpoint(w)
+  await w.emit('agent.status.changed', status('working', { sessionId: 'login', receivedAt: now - 5000 }))
+  await w.emit('agent.status.changed', status('done', { sessionId: 'login', receivedAt: now - 4000 }))
+  await w.emit('agent.status.changed', status('working', { sessionId: 'dashboard', title: 'Dashboard charts', receivedAt: now - 3000 }))
+  const report = { title: 'Redirect repaired', sessionId: 'login', cwd: WORKSPACE.path, next: ['Verify'] }
+  await call(url, 'report', report)
+  await call(url, 'report', report)
+  assert.deepEqual(today(w).map((e) => [e.title, e.activeMs, e.source, e.next]), [
+    ['Redirect repaired', 1000, 'agent', ['Verify']], ['Dashboard charts', 0, 'auto', []]
+  ])
+})
+
+test('an early report joins a delayed matching start without losing its ID or adding an extra entry', async () => {
+  const w = await mount()
+  const before = Date.now()
+  await call(await endpoint(w), 'report', { title: 'Login fixed', cwd: WORKSPACE.path, sessionId: 'a' })
+  const [reported] = today(w)
+  await w.emit('agent.status.changed', status('working', { sessionId: 'a', receivedAt: before }))
+  await w.emit('agent.status.changed', status('done', { sessionId: 'a', receivedAt: before + 1000 }))
+  assert.deepEqual(today(w).map((e) => [e.id, e.activeMs, e.title, e.capturedTitle]), [[reported!.id, 1000, 'Login fixed', 'Fix login redirect']])
+})
+
+test('shared parent routes by edited repository, rejects ambiguous cwd and never stores tool content', async () => {
+  const root = await folderWithRepos()
+  try {
+    const folder = { id: 'ws-all', kind: 'folder', name: 'acme', path: root, branch: null, hostId: 'local' }
+    const w = await mount({}, { workspaces: [folder] })
+    const url = await endpoint(w)
+    for (const name of ['acme-api', 'acme-docs']) {
+      await w.emit('agent.status.changed', status('working', { workspaceId: folder.id, paneKey: name, terminalId: name, title: 'Working' }))
+      await w.hooks.fire('agent.tool.after', { agent: 'claude', workspaceId: folder.id, terminalId: name, tool: 'Edit', input: { path: `${root}/${name}/src/a.ts`, content: 'private text' } })
+    }
+    await call(url, 'report', { title: 'API work', cwd: `${root}/acme-api` })
+    await call(url, 'report', { title: 'Unclear', cwd: root })
+    await call(url, 'report', { title: 'No workspace' })
+    assert.deepEqual(today(w).map((e) => [e.title, e.paneKey]), [['API work', 'acme-api'], ['Working', 'acme-docs'], ['Unclear', null], ['No workspace', null]])
+    assert.equal(today(w)[0]!.repo, 'acme/api')
+    assert.ok(!JSON.stringify(w.host.data().storage).includes('private text'))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+const orgEntries = ['a', 'b'].map((id, i) => newEntry(id, new Date(2026, 11, 5, 9, i).getTime(), { title: `Sidebar ${id}`, project: 'acme/web', body: 'private notes', files: ['private/sidebar.ts'] }))
+const orgInput = { entries: orgEntries.map(({ day, id }) => ({ day, id })) }
+const orgKey = dayKey(orgEntries[0]!.day)
+
+test('organization previews, launches only the chosen new agent, reviews, applies once and leaves the day and summaries intact', async () => {
+  const root = await tempFolder()
+  try {
+    const w = await mount({}, { path: root, storage: { [orgKey]: orgEntries } })
+    const { token, rows } = await w.request('organize.preview', orgInput) as Preview
+    assert.deepEqual(w.host.callsOf('agent.launch'), [])
+    assert.deepEqual(rows[0]!.files, ['sidebar.ts'])
+    await assert.rejects(w.request('organize.ask', { token, agent: 'unknown' }), refused(/Choose/))
+    await w.request('organize.ask', { token, agent: 'omp' })
+    const [launch] = w.host.callsOf('agent.launch') as { agent: string; prompt: string }[]
+    assert.equal(launch!.agent, 'omp')
+    assert.deepEqual(w.host.callsOf('terminal.sendText'), [])
+    const file = `${root}/${SUMMARY_DIR}/organize-${token}.json`
+    const text = await readFile(`${file}.log.md`, 'utf8')
+    assert.ok(text.includes(JSON.stringify(rows)) && !text.includes('private'))
+    await assert.rejects(w.request('organize.apply', { token }), refused(/Review/))
+    await writeFile(file, JSON.stringify([{ title: 'Navigation', ids: [2, 1] }]))
+    assert.deepEqual(await w.request('organize.result', { token }), { waiting: true })
+    const proposal = { proposals: [{ title: 'Navigation', ids: ['b', 'a'] }] }
+    assert.deepEqual(await w.request('organize.result', { token }), proposal)
+    assert.ok(!await exists(file) && !await exists(`${file}.log.md`))
+    assert.deepEqual(await w.request('organize.apply', { token }), proposal)
+    await assert.rejects(w.request('organize.apply', { token }), refused(/expired/))
+    assert.deepEqual(w.host.data().storage[orgKey], orgEntries)
+    assert.equal(w.host.data().storage[PENDING_KEY], undefined)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a different focused workspace with the same name and branch cannot receive a preview', async () => {
+  const extra = { storage: { [orgKey]: orgEntries }, focusedId: WORKSPACE.id }
+  const w = await mount({}, extra)
+  const { token } = await w.request('organize.preview', orgInput) as Preview
+  extra.focusedId = 'remote'
+  await assert.rejects(w.request('organize.ask', { token, agent: 'omp' }), refused(/workspace changed/))
+  assert.deepEqual(w.host.callsOf('agent.launch'), [])
+})
+
+test('cancel, late output, bad JSON, changed entries, failed launches and timeout never replace groups', async () => {
+  const root = await tempFolder()
+  try {
+    const storage = { [orgKey]: orgEntries }
+    const w = await mount({}, { path: root, storage })
+    await assert.rejects(w.request('organize.preview', { entries: [orgInput.entries[0]!, orgInput.entries[0]!] }), refused(/selection/))
+    for (const reason of ['cancel', 'invalid', 'stale']) {
+      const { token } = await w.request('organize.preview', orgInput) as Preview
+      const file = `${root}/${SUMMARY_DIR}/organize-${token}.json`
+      await w.request('organize.ask', { token, agent: 'codex' })
+      if (reason === 'cancel') {
+        await w.request('organize.cancel', { token })
+        await writeFile(file, '[]')
+        await assert.rejects(w.request('organize.result', { token }), refused(/cancelled/))
+      } else {
+        await writeFile(file, reason === 'invalid' ? 'not JSON' : '[{\"title\":\"Sidebar\",\"ids\":[1,2]}]')
+        await w.request('organize.result', { token })
+        if (reason === 'invalid') await assert.rejects(w.request('organize.result', { token }), refused(/Invalid JSON/))
+        else {
+          await w.request('organize.result', { token })
+          await w.request('entries.update', { ...orgInput.entries[0]!, title: 'Renamed' })
+          await assert.rejects(w.request('organize.apply', { token }), refused(/changed/))
+        }
+      }
+      assert.ok(!await exists(`${file}.log.md`))
+    }
+    await w.deactivate()
+    const fail = await mount({}, { path: root, storage, failLaunch: true })
+    const failed = await fail.request('organize.preview', orgInput) as Preview
+    await assert.rejects(fail.request('organize.ask', { token: failed.token, agent: 'omp' }), /unavailable/)
+    assert.ok(!await exists(`${root}/${SUMMARY_DIR}/organize-${failed.token}.json.log.md`))
+    await fail.deactivate()
+    const short = await mount({}, { path: root, storage, timeout: 60 })
+    const { token } = await short.request('organize.preview', orgInput) as Preview
+    await short.request('organize.ask', { token, agent: 'omp' })
+    await until(async () => !await exists(`${root}/${SUMMARY_DIR}/organize-${token}.json.log.md`), 'organization timed out')
+    await assert.rejects(short.request('organize.result', { token }), refused(/expired/))
+    assert.deepEqual(short.host.data().storage[orgKey], orgEntries)
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 

@@ -88,16 +88,20 @@ test('running work shows "working…" in place of a status, and a selected row i
   assert.match(html, /<span class="working">working…<\/span>/)
   assert.equal(whenText(running), '16:40 – now · 45m active · working…')
   assert.equal(whenText(fix), '16:40 – 17:25 · 45m active · done')
+  const paused = { ...running, paused: 'waiting' as const }
+  assert.equal(clockLayout([paused], paused.day, at(18)).blocks[0]!.running, false)
+  const column = daysHtml([{ day: paused.day, entries: [paused] }], paused.day, paused.day, null)
+  assert.ok(column.includes('waiting') && !column.includes('is-running'))
 })
 
-test('chips: rows keep one truncating line of project and branch; the details add agent, kind and labels and wrap', () => {
+test('chips: rows keep one truncating line of project and branch; details add kind and labels and wrap', () => {
   const row = chipsHtml(fix)
   assert.match(row, /^<span class="chips">/)
   assert.equal([...row.matchAll(/class="chip is-(\w+)"/g)].map((m) => m[1]).join(','), 'project,branch', 'the meta line names the agent')
   assert.match(row, /<span class="chip is-branch" title="Branch: fix\/login">fix\/login<\/span>/)
   const full = chipsHtml({ ...fix, labels: ['auth'] }, true)
   assert.match(full, /^<span class="chips is-wrap">/)
-  assert.match(full, /class="chip is-agent"[^>]*>claude</)
+  assert.ok(!full.includes('claude'), 'the session already names the agent')
   assert.match(full, /class="chip is-kind"[^>]*>fix</)
   assert.match(full, /class="chip is-label"[^>]*>#auth</)
   assert.equal(chipsHtml(entry('bare', at(9))), '', 'no chips, no row')
@@ -342,12 +346,12 @@ test('theme toggle: one name, pressed while it matches Orca; the tooltip says wh
   assert.ok(auto.includes(AUTO_ICON) && !auto.includes(LIGHT_ICON), 'the moon while matching')
 })
 
-test('summary card: the digest line, then the summary or a gist; asking replaces Summarize', () => {
+test('summary shows counts until an agent writes one; asking replaces Summarize', () => {
   const d = digest([fix, entry('api', at(14), { project: 'acme/api', title: 'Rate limit' })])
   const quiet = cardHtml('Today', d, { summary: null, asking: null, expanded: false }, { scope: 'day' })
   assert.match(quiet, /<p class="card-line">2 entries · 2 projects/)
   assert.match(quiet, /data-action="summarize" data-scope="day"/)
-  assert.match(quiet, /<p class="card-quiet">acme\/api: Rate limit · acme\/web: Fix login &#60;redirect&#62; loop<\/p>/)
+  assert.ok(!quiet.includes('Rate limit'), 'the digest does not repeat the activities below')
   const asking = cardHtml('Today', d, { summary: null, asking: 'claude', expanded: false }, { scope: 'day' })
   assert.match(asking, /Asking claude…/)
   assert.ok(!asking.includes('data-action="summarize"'))
@@ -398,7 +402,7 @@ test('summary card: Copy sits beside More for a written summary, names that summ
   assert.match(failed, /<button class="copy-btn is-failed" type="button" data-action="copy-summary"/)
   assert.ok(failed.includes('Copy failed'))
   const plain = cardHtml('Today', d, { summary: null, asking: null, expanded: false }, { scope: 'day' })
-  assert.ok(plain.includes('card-quiet') && !plain.includes('copy-summary') && !plain.includes('sum-foot'), 'the plain digest has nothing to copy')
+  assert.ok(!plain.includes('copy-summary') && !plain.includes('sum-foot'), 'the plain digest has nothing to copy')
 })
 
 test('filter pills: project and time menus, presets as minutes, and the quiet third pill', () => {

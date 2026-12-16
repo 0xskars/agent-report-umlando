@@ -1,5 +1,7 @@
 // Controller for the sidebar and the worklog tab: reads storage, paints view.ts and sends requests to the worker.
 import { LIVE_KEY, parseLives, type Live } from '../capture'
+import { GROUPING_KEY } from '../grouping'
+import { Activities } from './activities'
 import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
 import {
   addDays,
@@ -11,6 +13,7 @@ import {
   PENDING_KEY,
   PENDING_MS,
   scopeDays,
+  SUMMARY_AGENTS,
   summaryKey,
   summaryName,
   weekDays,
@@ -127,6 +130,8 @@ export function startApp(mode: Mode): void {
   const detailsView = element('#details-view')
   const dNav = element('#d-nav')
   const dBody = element('#d-body')
+  const activityTools = element('#activity-tools')
+  const activities = new Activities(render, fail)
   const panel =
     mode === 'panel'
       ? {
@@ -185,6 +190,7 @@ export function startApp(mode: Mode): void {
   let entryMenu: EntryMenu = 'root'
   /** Tab: the picked entry. Sidebar: `history[at]` is the open entry, null for the timeline. */
   let selectedId: string | null = null
+  let detailId: string | null = null
   let history: (string | null)[] = [null]
   let at = 0
   let listScroll = 0
@@ -201,7 +207,7 @@ export function startApp(mode: Mode): void {
   const filterNow = (): Filter => (mode === 'panel' ? ui.filter : ui.journal.filter)
   const entriesFor = (d: string): Entry[] => entriesOf.get(d) ?? []
   const working = (): Live[] => lives.filter((l) => l.closedAt === null && l.workingSince !== null)
-  const currentId = (): string | null => (mode === 'panel' ? (history[at] ?? null) : selectedId)
+  const currentId = (): string | null => (mode === 'panel' ? (history[at] ?? null) : detailId)
   const copiedFor = (what: 'url' | 'brief' | 'summary'): Copied => (copied?.what === what ? copied.result : null)
 
   function flashCopied(what: 'url' | 'brief' | 'summary', ok: boolean): void {
@@ -385,6 +391,7 @@ export function startApp(mode: Mode): void {
     if (name === 'f-time') return timeItems(f, day === today, minuteOfDay(now, today))
     if (name === 'f-more') return moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
     if (name === 'summary') return targets ? summaryItems(targets) : { items: [], current: [] }
+    if (name === 'organizer') return { items: SUMMARY_AGENTS.map((agent) => ({ value: agent, label: agent, group: 'New session' })), current: [] }
     const entry = findEntry(currentId())
     if (name === 'entry' && entry) return entryMenuItems(entry, entryMenu, projectNames())
     return { items: [], current: [] }
@@ -407,12 +414,25 @@ export function startApp(mode: Mode): void {
 
   function render(): void {
     if (!loaded) return
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const action = focused?.dataset.action
+    const wasOrganizing = focused && activityTools.contains(focused) && action?.startsWith('organize')
+    const id = focused?.dataset.value ?? focused?.dataset.id
     if (panel) renderPanel(panel)
     if (journal) renderJournal(journal)
+    if (wasOrganizing && !focused?.isConnected) {
+      activityTools.querySelector<HTMLElement>('.organize .menu-button, .organize button:not(:disabled), [data-action="organize"]')?.focus({ preventScroll: true })
+    }
+    if (id && (action === 'group' || action === 'open-entry' || action === 'group-mode' || action === 'clock-entry' || action === 'separate')) {
+      const attr = action === 'open-entry' || action === 'clock-entry' ? 'data-id' : 'data-value'
+      document.querySelector<HTMLElement>(`[data-action=\"${action}\"][${attr}=\"${CSS.escape(id)}\"]`)?.focus({ preventScroll: true })
+    }
   }
 
   /** `hint`: the tab's quiet line when entries are shown but none is picked. */
   function renderDetails(entry: Entry | undefined, hint = false): void {
+    if (detailId !== entry?.id) detailsView.scrollTop = 0
+    detailId = entry?.id ?? null
     if (!entry) {
       paint(dNav, '', true)
       paint(dBody, hint ? emptyHtml('Pick an entry to see what changed.') : '')
@@ -449,10 +469,12 @@ export function startApp(mode: Mode): void {
     paint(p.card, ever ? cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), { scope: 'day', menu: listOf('summary') }, whole) : '', true)
     fitSummary(p.card)
     paint(p.live, liveHtml(workingView()))
+    const tasks = activities.view(shown, ever ? JSON.stringify([day, ui.filter]) : '', null, false, false, listOf('organizer'), !!ui.filter.project)
+    paint(activityTools, tasks.bar, true)
     const timeline = !ever
       ? connectHtml(server, copiedFor('url'))
       : shown.length
-        ? timelineHtml(shown, null)
+        ? tasks.list ?? timelineHtml(shown, null)
         : emptyHtml(all.length ? 'No entries match the filter.' : 'Nothing logged this day.')
     paint(p.timeline, timeline)
   }
@@ -478,6 +500,11 @@ export function startApp(mode: Mode): void {
       kind: digest(all.filter((e) => matches(e, { ...f, kind: null }, now)))
     }
     paint(j.counts, countsHtml(facets, f))
+    const showList = v === 'project' && f.project === null
+    const activityScope = ever && !showList ? JSON.stringify([range, v, f]) : ''
+    const picked = showList ? undefined : pick(shown)
+    const tasks = activities.view(showList ? [] : shown, activityScope, picked?.id ?? null, v === 'day', v !== 'day', listOf('organizer'), !!f.project)
+    paint(activityTools, tasks.bar, true)
     let head = ''
     let card = ''
     let center = ''
@@ -487,18 +514,18 @@ export function startApp(mode: Mode): void {
       head = centerHeadHtml(esc(dayLabel(day, today)), 'day')
       card = cardHtml(dayName(day, today), digest(shown), summaryView('day', summaryName('day', day)), null, narrowed(f) ? 'Summary of the whole day' : null)
       const empty = all.length ? 'No entries match the filter.' : 'Nothing logged this day.'
-      center = dayViewHtml(all.length ? clockLayout(all, day, now, f) : null, shown, pick(shown)?.id ?? null, empty)
+      center = dayViewHtml(all.length ? clockLayout(all, day, now, f) : null, shown, picked?.id ?? null, empty, tasks.list)
     } else if (v === 'days') {
       const span = ui.journal.span
       head = centerHeadHtml(esc(spanTitle(range, today)), span === 1 ? 'day' : span === 7 ? 'week' : `${span} days`, spanHtml(span))
       const eyebrow = span === 7 ? `Week ${Number(weekKey(day).slice(-2))}` : span === 1 ? dayName(day, today) : `${span} days`
       const whole = narrowed(f) ? (span === 7 ? 'Summary of the whole week' : 'Summary of the whole day') : null
       card = cardHtml(eyebrow, digest(shown), sv ?? { summary: null, asking: null, expanded }, null, whole)
-      center = daysHtml(
+      center = tasks.list ?? daysHtml(
         range.map((d) => ({ day: d, entries: shown.filter((e) => e.day === d) })),
         today,
         day,
-        pick(shown)?.id ?? null
+        picked?.id ?? null
       )
     } else if (f.project === null) {
       head = centerHeadHtml('Projects', 'day')
@@ -508,10 +535,10 @@ export function startApp(mode: Mode): void {
       head = centerHeadHtml(`${back}<span class="j-project">${esc(f.project)}</span>`, 'day')
       if (sv) card = cardHtml(`Last ${range.length} days`, digest(shown), sv, null, narrowed(f, true) ? 'Summary of all its work in these days' : null)
       const groups = [...range].reverse().map((d) => ({ day: d, entries: shown.filter((e) => e.day === d) }))
-      center = projectDaysHtml(
+      center = tasks.list ?? projectDaysHtml(
         groups.filter((g) => g.entries.length),
         today,
-        pick(shown)?.id ?? null
+        picked?.id ?? null
       )
     }
     paint(j.head, head)
@@ -521,8 +548,7 @@ export function startApp(mode: Mode): void {
     place(j.center)
     guideButton.classList.toggle('is-on', guideOpen)
     if (guideOpen) return renderGuide()
-    const showList = v === 'project' && f.project === null
-    renderDetails(showList ? undefined : pick(shown), showList && shown.length > 0)
+    renderDetails(picked, showList && shown.length > 0)
   }
 
   function renderGuide(): void {
@@ -533,7 +559,7 @@ export function startApp(mode: Mode): void {
   /** The tab's picked entry when it is shown, else the newest shown. */
   function pick(shown: readonly Entry[]): Entry | undefined {
     const chosen = shown.find((e) => e.id === selectedId)
-    return chosen ?? [...shown].sort((a, b) => b.startedAt - a.startedAt)[0]
+    return chosen ?? shown.reduce<Entry | undefined>((latest, e) => !latest || e.startedAt > latest.startedAt ? e : latest, undefined)
   }
 
   function autosize(area: HTMLTextAreaElement): void {
@@ -602,6 +628,8 @@ export function startApp(mode: Mode): void {
     allFiles = false
     render()
     scrollTo(0, to === null ? listScroll : 0)
+    const focus = to === null && from ? panel?.timeline.querySelector<HTMLElement>(`[data-id="${CSS.escape(from)}"][data-action="open-entry"]`) : dNav.querySelector<HTMLElement>('button')
+    focus?.focus({ preventScroll: true })
     if (!still) animate(to === null ? panel?.list ?? null : detailsView, dir * 24, 200)
   }
 
@@ -620,7 +648,9 @@ export function startApp(mode: Mode): void {
 
   /** A block on the day clock: selects its entry and brings its row in the rundown into view. */
   function revealEntry(id: string): void {
-    openEntry(id)
+    activities.reveal(id)
+    if (selectedId === id && !guideOpen) render()
+    else openEntry(id)
     const row = journal?.center.querySelector(`.rundown .entry[data-id="${CSS.escape(id)}"]`)
     row?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' })
   }
@@ -868,6 +898,12 @@ export function startApp(mode: Mode): void {
   }
 
   function pickMenu(name: string, value: string): void {
+    if (name === 'organizer') {
+      menu = null
+      activities.choose(value)
+      focusTrigger(name)
+      return
+    }
     if (name.startsWith('f-')) {
       menu = null
       pickFilter(name, value)
@@ -972,6 +1008,13 @@ export function startApp(mode: Mode): void {
     const target = el?.closest<HTMLElement>('[data-action]')
     if (!target) return
     const value = target.dataset.value ?? ''
+    const action = target.dataset.action
+    if (activities.action(action ?? '', value)) {
+      if (action === 'separate') activityTools.querySelector<HTMLElement>('[data-action="reset-groups"]')?.focus()
+      if (action === 'reset-groups') activityTools.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+      if (target.dataset.action === 'organize-cancel') activityTools.querySelector<HTMLElement>('[data-action=\"organize\"]')?.focus()
+      return
+    }
     const entry = findEntry(currentId())
     switch (target.dataset.action) {
       case 'prev-day':
@@ -1114,11 +1157,13 @@ export function startApp(mode: Mode): void {
     if (event.key === 'Enter') {
       event.preventDefault()
       saveTitle(area)
+      dBody.querySelector<HTMLElement>('[data-action="edit-title"]')?.focus()
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
       editingTitle = false
       render()
+      dBody.querySelector<HTMLElement>('[data-action="edit-title"]')?.focus()
     }
   })
   dBody.addEventListener('input', (event) => {
@@ -1141,15 +1186,36 @@ export function startApp(mode: Mode): void {
       return
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target instanceof HTMLButtonElement) {
+      const list = event.target.closest('.tasks')
+      if (list) {
+        event.preventDefault()
+        const rows = [...list.querySelectorAll<HTMLButtonElement>('.task-head, .entry-main')]
+        const index = rows.indexOf(event.target.closest('.task-heading')?.querySelector<HTMLButtonElement>('.task-head') ?? event.target)
+        rows[index + (event.key === 'ArrowUp' ? -1 : 1)]?.focus()
+        return
+      }
+    }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       // The view switch's own arrows stay with it.
-      if (event.target instanceof Element && event.target.closest('.segmented')) return
+      if (event.target instanceof HTMLElement && event.target.closest('.segmented')) {
+        event.preventDefault()
+        const next = event.key === 'ArrowLeft' ? event.target.previousElementSibling : event.target.nextElementSibling
+        if (next instanceof HTMLButtonElement) {
+          next.focus()
+          next.click()
+        }
+        return
+      }
       event.preventDefault()
       step(event.key === 'ArrowLeft' ? -1 : 1)
     } else if (event.key === 't' || event.key === 'T') {
       void setDay(today)
     } else if (event.key === 'Escape') {
-      if (mode === 'panel') back()
+      if (!activityTools.closest('[hidden]') && activities.cancel()) {
+        render()
+        activityTools.querySelector<HTMLElement>('[data-action=\"organize\"]')?.focus()
+      } else if (mode === 'panel') back()
       else if (guideOpen) closeGuide()
       else if (ui.journal.view === 'project' && ui.journal.filter.project !== null) setJournal({ filter: { ...ui.journal.filter, project: null } }, -12)
     }
@@ -1197,6 +1263,11 @@ export function startApp(mode: Mode): void {
     applyAppearance()
   }
 
+  async function loadGrouping(): Promise<void> {
+    const value = await latest(GROUPING_KEY)
+    if (value !== STALE) activities.load(value)
+  }
+
   async function loadProjects(): Promise<void> {
     const value = await latest(PROJECTS_KEY)
     if (value !== STALE) knownProjects = parseProjects(value)
@@ -1214,6 +1285,7 @@ export function startApp(mode: Mode): void {
     else if (key === PENDING_KEY) after(loadPending())
     else if (key === SERVER_KEY) after(loadServer())
     else if (key === UI_KEY) after(loadUi())
+    else if (key === GROUPING_KEY) after(loadGrouping())
     else if (key === PROJECTS_KEY) after(loadProjects())
     else if (key.startsWith('summary:')) {
       if (wantedSummaries().has(key)) after(loadSummary(key))
@@ -1233,7 +1305,7 @@ export function startApp(mode: Mode): void {
   }, 30_000)
 
   async function start(): Promise<void> {
-    await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects()])
+    await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects(), loadGrouping()])
     server ??= parseServer(await orca.plugin.request('server.info').catch(() => null))
     await ensure()
     loaded = true

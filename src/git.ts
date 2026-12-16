@@ -51,14 +51,20 @@ export async function remoteOf(cwd: string): Promise<string | null> {
   return url ? repoName(url) : null
 }
 
-/** Commits made since `head` and every file they or the working tree changed. */
-export async function workSince(cwd: string, head: string | null): Promise<{ commits: Commit[]; files: string[] }> {
+/** Baseline dirty files are not evidence of new work. */
+export async function dirtyFiles(cwd: string): Promise<string[]> {
+  const status = await git(cwd, ['status', '--porcelain', '--untracked-files=normal'])
+  return parseStatus(status ?? '').slice(0, FILES_MAX)
+}
+
+export async function workSince(cwd: string, head: string | null, dirty?: readonly string[]): Promise<{ commits: Commit[]; files: string[] }> {
   const [log, diff, status] = await Promise.all([
     head ? git(cwd, ['log', `--format=%h${SEP}%s`, `-n${COMMITS_MAX}`, `${head}..HEAD`]) : Promise.resolve(null),
     head ? git(cwd, ['diff', '--name-only', head, 'HEAD']) : Promise.resolve(null),
-    git(cwd, ['status', '--porcelain', '--untracked-files=normal'])
+    dirty && dirty.length < FILES_MAX ? dirtyFiles(cwd) : []
   ])
-  const files = [...new Set([...(diff ?? '').split('\n').filter(Boolean), ...parseStatus(status ?? '')])].slice(0, FILES_MAX)
+  const before = new Set(dirty)
+  const files = [...new Set([...(diff ?? '').split('\n').filter(Boolean), ...status.filter((file) => !before.has(file))])].slice(0, FILES_MAX)
   return { commits: parseLog(log ?? ''), files }
 }
 

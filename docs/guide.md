@@ -6,7 +6,7 @@ The same in short, with instructions for your agent: the **?** in the panel's he
 
 ### Automatic
 
-When an agent in Orca starts working, Umlando opens an entry for that pane. Work that resumes within 30 minutes continues the same entry; a longer pause starts a new one.
+When an agent in Orca starts working, Umlando opens an entry for that run. Waiting and blocked time do not count as active work. A completed run never reopens, even if the next task starts immediately in the same pane. Entries stay on their local start day, including runs that cross midnight. A span that goes quiet for 12 hours closes at its last known event, without guessing an outcome. Older entries remain as recorded; previously combined tasks cannot be reconstructed.
 
 When the run ends, Umlando reads `git` in the workspace: the commits made since the entry started and the files changed. The run's outcome sets the status: success → `done`, failure → `failed`, cancelled or interrupted → `partial`. The title comes from the agent's terminal title, or its session title when that says little. Claude Code also reports the files it edits as it goes.
 
@@ -14,7 +14,21 @@ Each entry carries its project (see [Projects](#projects)), repo and branch, the
 
 ### Agent reports
 
-An agent connected to Umlando calls `report` when it finishes. The report joins the agent's current entry in that workspace (found through `cwd`), or starts a new one: its title, a markdown body, a kind, a status, what is left to do, labels and links.
+An agent connected to Umlando calls `report` when it finishes. A report can fill one unedited capture, keeping the captured title, timing, files, commits and run outcome. Umlando checks the working directory, repository, task title and available session, pane and run IDs. It considers recently closed captures for up to 30 minutes. An ambiguous match, a later distinct report or a report without a capture gets its own entry with no invented active time. A shared folder alone is not enough to pick an agent.
+
+## Smart Activity Grouping
+
+**Grouped** in the sidebar and worklog brings related activities together after filtering. It works offline without reports, AI, keys or tokens. A shared task reference, meaningful files or related titles, branches and report text can connect work even hours apart. A nearby time, generic branch or shared project alone cannot. Different projects or repositories stay separate. In **Days** or **Project**, a task can span several dates; **Timeline** restores the original columns or chronological lists.
+
+Expand a group to inspect its activities. Shared project, branch and agent information appears once. If a title matches the group name, open the numbered or initial activity to see its original title. Use ↑/↓ to move between rows and Enter to expand or open. Each activity still has its own details, editing, Open and Resume actions.
+
+A group shows status counts, including blockers, and adds the recorded active times once, not the wall-clock gap between activities. Parallel agents' time is agent time, not elapsed time. Calendar counts, filters and summaries use the original entries. **Separate** in the expanded heading excludes those entries from grouping. **Reset to local** beside Grouped clears all manual separations and applied AI groups, including on other dates. Both views share these choices.
+
+### Organize with AI
+
+1. Use the date and filters to choose the work. Click **Organize with AI** to preview the exact list. Only projects with at least two matching activities are eligible; filter down if more than 60 activities qualify. Nothing is sent yet.
+2. Check the workspace, titles, branches and up to three filenames per activity. Project and entry numbers are temporary. Choose an agent and click **Send** to start a **new** Orca session in the focused local workspace. This is separate from **Summarize** and does not type into existing sessions. The agent can run commands, use its provider and incur costs under its own settings.
+3. Review each proposed name and its members. **Apply groups** changes only the view. Unlisted activities keep their local or previous grouping. **Cancel**, changing scope or leaving the request unanswered for five minutes discards the request, not the activities. Cancellation does not stop a launched agent. Duplicate, unknown, cross-project or stale results are refused. On failure, preview again or keep using local grouping.
 
 ## Connect agents
 
@@ -47,7 +61,9 @@ When you finish a task, call the `report` tool of the `umlando` MCP server once:
 | `next` | What is left to do, one item per string. |
 | `labels` | Extra labels, such as an area or a ticket. |
 | `links` | URLs: issues, pull requests, docs. |
-| `cwd` | The directory the agent worked in; it decides the workspace and entry. |
+| `cwd` | Absolute directory the agent worked in; helps identify the workspace and repository. |
+| `sessionId`, `paneKey`, `runId` | Optional agent session, Orca pane and host run IDs. Supply only actual IDs when known. |
+| `reportId` | Optional unique ID. Reuse with the same payload only for retries. Retries are checked against today and yesterday; without an ID, only recent identifiable repeats can be recognized. |
 
 Kinds are `feature`, `fix`, `refactor`, `docs`, `test`, `chore`, `research`, `review`.
 
@@ -55,7 +71,7 @@ Statuses are `done`, `partial`, `blocked`, `failed`; an entry without one is sti
 
 ## Who did it
 
-Every entry names the agent that did the work and its session: the session's title and a short id. It also says how it arrived: **captured** automatically, or **reported** by the agent (a captured entry becomes reported once the agent reports into it). Open an entry to see this in its **Session** section; **Show only this session** filters the log to that session.
+Where known, the **Session** section shows the agent, session title and short ID. It distinguishes work **captured** automatically from work **reported** by the agent. A reported capture keeps the original capture title and the run outcome alongside the report. **Show only this session** filters the log to that session.
 
 ## Sidebar
 
@@ -65,7 +81,7 @@ The **Umlando** panel has, from top to bottom:
 - **Day card**: the chosen day's plain summary, and **Summarize** with **▾** beside it (see [Summaries](#summaries)).
 - **Live agents**: which agents are working right now.
 - **Filters**: see [Filters](#filters).
-- **Timeline**: the day's entries, newest first, with time, title, status and labels (project, branch, agent, kind).
+- **Grouped** or **Timeline**: related work together or the day's original entries, newest first, with time, title, status and labels.
 
 Click an entry for its details: the body, the **Session** section, files, commits and what is left (**Next**).
 
@@ -149,6 +165,7 @@ orca plugin dev request $K summary.ask --data '{"scope":"week","day":"2026-12-01
 | Entries | `entries.update` (`day`, `id` plus any of `title`, `body`, `kind`, `status`, `labels`, `next`, `project` (a name, or `null` for no project)), `entries.remove` (`day`, `id`) |
 | Sessions | `entry.open` (`day`, `id`), `entry.resume` (`day`, `id`) |
 | Summaries | `summary.targets` (where Summarize can run: the focused workspace's sessions, where the main click runs, agents to start), `summary.ask` (`scope`: `day`, `week` or `project`; `day`; `project?`; `target?`: `{"kind":"session","terminalId":"…"}` or `{"kind":"new","agent":"…"}`, else where the main click runs), `summary.cancel` (`scope`, `name`) |
+| Organization | `organize.preview` (`entries`: `day` and `id` pairs), `organize.ask` (`token`, `agent`), `organize.result`, `organize.apply`, `organize.cancel` (each with the preview's `token`) |
 | Views | `journal.open` (the large view, in the focused workspace) |
 | Server | `server.info` (port, URL, whether it listens) |
 
@@ -158,5 +175,6 @@ Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what t
 
 - Entries and summaries live in Umlando's own storage in Orca, on your machine.
 - The MCP server listens on `127.0.0.1:41917` only, and refuses requests from browsers (an `Origin` header) or with a non-loopback `Host`.
-- Umlando makes no network requests. It only reads `git`, in workspaces Orca lists.
+- Umlando makes no outbound network requests. It reads `git` in workspaces, nested repositories and a report's `cwd`. Grouping preferences live in the plugin's local view state.
+- **Organize with AI** writes the previewed metadata and instructions to a unique `.umlando/summaries/organize-….json.log.md` only on Send. The agent writes its proposed `.json` beside it. Umlando removes both on receipt, cancellation, timeout or normal worker shutdown. Files written late or left by a crash may remain. No report bodies, directory paths, session IDs, commit messages, conversations, diffs or file contents are added to this list. Titles, branches and filenames can still be sensitive. The selected agent may share them with its model provider.
 - From agents' tool calls it keeps file paths only, never file contents or command text.
