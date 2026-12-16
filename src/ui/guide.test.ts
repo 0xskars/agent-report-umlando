@@ -10,7 +10,7 @@ test('the Guide has its sections in order, with its title and every icon filled 
   const html = guideHtml(null, NONE)
   assert.ok(html.startsWith('<h1 class="guide-title">Guide</h1>'))
   const titles = [...html.matchAll(/<h2 class="guide-h"[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1])
-  assert.deepEqual(titles, ['Basics', 'Finding work', 'Keys', 'Connect agents', 'Good practice', 'For your agent'])
+  assert.deepEqual(titles, ['Basics', 'Activity grouping', 'Finding work', 'Keys', 'Connect agents', 'Good practice', 'For your agent'])
   assert.deepEqual(GUIDE_SECTIONS.map((s) => s.title), titles)
   assert.ok(GUIDE_SECTIONS.find((s) => s.id === 'practice')!.items.length <= 6, 'good practice stays short')
   assert.ok(!/\{\w+\}/.test(html), 'every icon placeholder is filled')

@@ -1,4 +1,8 @@
 // The few Node built-ins the worker uses; it runs in Node, but the plugin has no @types/node.
+declare module 'node:crypto' {
+  export function createHash(name: 'sha256'): { update(text: string): { digest(format: 'hex'): string } }
+  export function randomUUID(): string
+}
 declare module 'node:http' {
   export type IncomingMessage = {
     method?: string

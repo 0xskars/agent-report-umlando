@@ -23,7 +23,11 @@ export const TOOLS = [
         next: { type: 'array', items: { type: 'string' }, description: 'What is left or what to do next.' },
         labels: { type: 'array', items: { type: 'string' } },
         links: { type: 'array', items: { type: 'string' }, description: 'Pull request or issue URLs.' },
-        cwd: { type: 'string', description: 'Absolute path of the directory you work in.' }
+        cwd: { type: 'string', description: 'Absolute path of the directory you work in.' },
+        sessionId: { type: 'string', description: 'Agent session ID as Orca sees it, only if known.' },
+        paneKey: { type: 'string', description: 'Orca pane key, only if known.' },
+        runId: { type: 'string', description: 'Run ID, only when supplied by the host.' },
+        reportId: { type: 'string', description: 'Unique ID for this report. Reuse it only for retries.' }
       },
       required: ['title']
     }

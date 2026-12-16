@@ -19,9 +19,10 @@
 
 ## Features
 
-- **Automatic capture**: every stretch of agent work becomes an entry, with its commits, changed files and outcome. [How entries arrive →](docs/guide.md#how-entries-arrive)
+- **Smart Activity Grouping**: see related work together, keep blockers visible or switch back to the original timeline. Runs locally without an agent. **Organize with AI** optionally asks an Orca agent you choose for groups to review. [Grouping and privacy →](docs/guide.md#smart-activity-grouping)
+- **Automatic capture**: each run gets its own entry, with its outcome and the commits and changed files Umlando can attribute to it. [How entries arrive →](docs/guide.md#how-entries-arrive)
 - **Agent reports**: agents write what they did, what is left and why, through the `umlando` MCP server. [Connect agents →](docs/guide.md#connect-agents)
-- **Who did it**: every entry names its agent and session, and whether it was captured or reported; show only one session in a click. [Who did it →](docs/guide.md#who-did-it)
+- **Who did it**: see the agent and session when known, and whether work was captured or reported; show only one session in a click. [Who did it →](docs/guide.md#who-did-it)
 - **Day timeline**: pick a day from the week strip and read it like a changelog, newest first. [Sidebar →](docs/guide.md#sidebar)
 - **Filters**: one project or all, a time of day, an agent, a kind or a session; they stay as you change days. [Filters →](docs/guide.md#filters)
 - **Projects per repository**: entries are labelled with the repository they touched, even in a folder holding many repos. [Projects →](docs/guide.md#projects)

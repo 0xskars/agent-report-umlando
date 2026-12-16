@@ -48,9 +48,9 @@ export function digest(entries: readonly Entry[]): Digest {
     agents: counted(entries.map((e) => e.agent)),
     kinds: counted(entries.map((e) => e.kind)),
     open: entries
-      .filter((e) => e.status === 'partial' || e.status === 'blocked' || e.status === 'failed' || (e.next.length > 0 && e.status !== 'done'))
+      .filter((e) => e.paused || e.status === 'partial' || e.status === 'blocked' || e.status === 'failed' || (e.next.length > 0 && e.status !== 'done'))
       .sort((a, b) => b.startedAt - a.startedAt)
-      .map((e) => ({ id: e.id, day: e.day, title: e.title, status: e.status, next: e.next }))
+      .map((e) => ({ id: e.id, day: e.day, title: e.title, status: e.paused === 'blocked' ? 'blocked' : e.status, next: e.next }))
   }
 }
 
@@ -203,9 +203,10 @@ const time = (ms: number): string => {
 function entryText(e: Entry): string {
   const span = `${e.day} ${time(e.startedAt)}–${e.endedAt === null ? 'now' : time(e.endedAt)}`
   // The state in one word: its status, else `running` without an end, else `ended`.
-  const state = e.status ?? (e.endedAt === null ? 'running' : 'ended')
+  const state = e.paused ?? e.status ?? (e.endedAt === null ? 'running' : 'ended')
   const head = [`${span} (${duration(e.activeMs)}) ${e.title}`, e.branch && `branch ${e.branch}`, e.agent, state].filter(Boolean).join(' · ')
   const lines = [`- ${head}`]
+  if (e.outcome && e.source === 'agent') lines.push(`  run outcome: ${e.outcome}`)
   if (e.body) lines.push(...e.body.trimEnd().split('\n').slice(0, 12).map((l) => `  ${l}`))
   if (e.commits.length) lines.push(`  commits: ${e.commits.slice(0, 8).map((c) => c.subject || c.sha).join('; ')}${e.commits.length > 8 ? '; …' : ''}`)
   if (e.files.length) lines.push(`  files: ${e.files.length} (${e.files.slice(0, 8).join(', ')}${e.files.length > 8 ? ', …' : ''})`)

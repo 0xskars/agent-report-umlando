@@ -1,9 +1,14 @@
 // The work log's only writer: agent events, the MCP tools agents call and panel requests all land here.
 import type { HostParams } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { createHash } from 'node:crypto'
+import { ORGANIZE_MS } from './organize'
+import { organizer } from './organizer'
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import {
   closeStale,
+  conflicts,
+  GAP_MS,
   editedFile,
   LIVE_KEY,
   overlapsOthers,
@@ -17,7 +22,7 @@ import {
   type Place,
   type StatusChange
 } from './capture'
-import { branchOf, commitsSince, headOf, remoteOf, reposIn, topOf, workSince } from './git'
+import { branchOf, commitsSince, dirtyFiles, headOf, remoteOf, reposIn, topOf, workSince } from './git'
 import { answer, type ToolHandlers } from './mcp'
 import {
   AGENT_SETTING,
@@ -43,6 +48,7 @@ import {
 } from './model'
 import { PORT, serve } from './server'
 import {
+  addDays,
   AUTO_AGENT,
   FALLBACK_AGENT,
   isScope,
@@ -66,7 +72,7 @@ import {
   type TargetSession
 } from './summary'
 
-export const VERSION = '0.1.4'
+export const VERSION = '0.2.0'
 export const STATUS_ITEM = 'today'
 
 /** The large view's tab: an empty file the journal editor opens by name, kept out of git. */
@@ -91,7 +97,7 @@ const PLACES_TTL_MS = 5000
 const STATUS_REFRESH_MS = 10 * 60_000
 
 /** Test seams: the port the MCP server takes (tests pass 0 for a free one), how often an asked summary is looked for, and how long a launched session may stay done, or a new terminal unlisted, before its ask is dropped. */
-export const options = { port: PORT, pollMs: 3000, graceMs: 10_000 }
+export const options = { port: PORT, pollMs: 3000, graceMs: 10_000, organizeMs: ORGANIZE_MS }
 
 let stopAll: (() => Promise<void>) | undefined
 
@@ -141,11 +147,14 @@ function agentFromTitle(title: string | undefined): string | null {
 
 /** The agent and session an MCP client names in its request metadata, such as `ai.opencode/sessionID`. */
 function fromMeta(meta: Record<string, unknown>): { agent: string | null; sessionId: string | null } {
+  let agent: string | null = null
   for (const [key, value] of Object.entries(meta)) {
-    const match = /^ai\.([a-z0-9-]+)\/(session.*)?/i.exec(key)
-    if (match) return { agent: match[1]!.toLowerCase(), sessionId: match[2] && typeof value === 'string' ? value : null }
+    const match = /^ai\.([a-z0-9-]+)\/(.+)$/i.exec(key)
+    if (!match) continue
+    agent = match[1]!.toLowerCase()
+    if (/^session(?:_?id)?$/i.test(match[2]!) && typeof value === 'string' && value) return { agent, sessionId: value }
   }
-  return { agent: null, sessionId: null }
+  return { agent, sessionId: null }
 }
 
 const baseName = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
@@ -251,12 +260,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /** The repository a path is in, when it is not simply the workspace's own: a repo inside a folder workspace, or outside any workspace. */
-  const repoAt = async (cwd: string, place: (Place & { real: string }) | null): Promise<{ project: string; repo: string | null; branch: string | null } | null> => {
+  const repoAt = async (cwd: string, place: (Place & { real: string }) | null) => {
     const top = await topOf(cwd)
     if (!top) return null
     const real = await realpath(top).catch(() => top)
     if (place && place.kind === 'worktree' && place.real === real) return null
-    return labelRepo(real)
+    return { root: baseName(real), label: await labelRepo(real) }
   }
 
   /** In a folder workspace, the one repository a span committed to or edited files in; null when none or several. With `ownOnly`, its edits alone count and no commits come along. */
@@ -274,13 +283,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ...(await labelRepo(hit.path)), commits: hit.work.commits, files: hit.work.files }
   }
 
-  const agentOf = async (workspaceId: string | null, terminalId: string | undefined, title: string | undefined): Promise<string | null> => {
-    if (workspaceId && terminalId) {
-      const listed = await orca.host.call('agents.list', { workspaceId }).catch(() => null)
-      const agent = listed?.agents.find((a) => a.terminalId === terminalId)?.agent
-      if (agent) return agent
-    }
-    return agentFromTitle(title)
+  const agentOf = async (workspaceId: string | null, change: StatusChange) => {
+    if (!workspaceId || !change.terminalId) return null
+    const listed = await orca.host.call('agents.list', { workspaceId }).catch(() => null)
+    const agents = listed?.agents.filter((a) => a.terminalId === change.terminalId && (!change.sessionId || !a.sessionId || a.sessionId === change.sessionId))
+    return agents?.length === 1 ? agents[0] : null
   }
 
   /** The session's own title, cleaned like a terminal title; null when nothing readable is left. */
@@ -291,40 +298,101 @@ export default function activate(orca: OrcaWorkerApi): void {
     return (raw && cleanTitle(raw, entry.agent, entry.workspace)) || null
   }
 
-  const onStatus = (change: StatusChange & { workspaceId: string | null }): Promise<void> =>
+  /** Always close quiet entries before forgetting the corresponding live records. */
+  const tidy = async (now: number): Promise<Live[]> => {
+    const lives = await loadLives()
+    const { keep, stale } = sweep(lives, now)
+    for (const live of stale) {
+      const entry = await findEntry(live.day, live.entryId)
+      if (entry) await putEntry(closeStale(entry, live))
+    }
+    if (keep.length !== lives.length) await orca.storage.set(LIVE_KEY, keep)
+    return keep
+  }
+
+  // Keep a bounded event watermark even for a done that arrived before its start.
+  const watermarks = new Map<string, number>()
+
+  const onStatus = (change: StatusChange & { workspaceId: string | null; hookWorkspace: string | null; receivedAt: number }): Promise<void> =>
     serial(async () => {
       if ((await orca.settings.get(AUTO_SETTING)) === false) return
-      const now = Date.now()
-      const lives = await loadLives()
-      const live = lives.find((l) => l.paneKey === change.paneKey) ?? null
+      const now = change.stateAt ?? change.receivedAt
+      const stamp = JSON.stringify([change.paneKey, change.sessionId, change.runId])
+      if (now < (watermarks.get(stamp) ?? 0)) return
+      watermarks.delete(stamp)
+      watermarks.set(stamp, now)
+      if (watermarks.size > 512) watermarks.delete(watermarks.keys().next().value!)
+      const lives = await tidy(change.receivedAt)
+      let live: Live | undefined
+      for (const l of lives) if (l.paneKey === change.paneKey) live = l
+      if (live && now < (live.stateAt ?? live.lastAt)) return
       const entry = live ? await findEntry(live.day, live.entryId) : null
-      const opening = change.state === 'working' && (!live || live.closedAt !== null)
+      // Pre-0.2 captures did not distinguish user edits from automatic titles.
+      if (entry?.source === 'auto' && live?.stateAt === undefined) entry.edited = true
+      const replaced = live && entry && conflicts(entry, change)
+      if (replaced && change.state !== 'working') return
+      if (replaced && live && entry && live.closedAt === null) {
+        await putEntry(closeStale(entry, live))
+        live.closedAt = live.lastAt
+        live.workingSince = null
+      }
+      const opening = change.state === 'working' && (!live || !entry || live.closedAt !== null)
       const place = opening ? await placeOf(change.workspaceId).catch(() => null) : null
-      const step = stepStatus(live && entry ? { live, entry } : null, change, {
-        now,
-        newId,
-        place,
-        agent: opening ? await agentOf(change.workspaceId, change.terminalId, change.title) : (live?.agent ?? null),
-        head: place ? await headOf(place.path) : null
-      })
+      const root = place?.kind === 'worktree' ? place.path : null
+      const [listed, head, dirty] = await Promise.all([
+        opening ? agentOf(change.workspaceId, change) : null,
+        root ? headOf(root) : null,
+        root ? dirtyFiles(root) : undefined
+      ])
+      const agent = opening ? listed?.agent ?? agentFromTitle(change.title) : live?.agent ?? null
+      if (listed && listed.stateStartedAt <= change.receivedAt) {
+        change.sessionId ??= listed.sessionId ?? undefined
+        if (!cleanTitle(change.title ?? '', agent, place?.workspace ?? null)) change.title = listed.task?.title ?? change.title
+      }
+      const step = stepStatus(live && entry && !replaced ? { live, entry } : null, change, { now, newId, place, agent, head })
       if (!step) return
       let next = step.entry
-      if (step.ended && step.live.path) next = withWork(next, await workSince(step.live.path, step.live.head))
+      if (step.created) {
+        if (change.hookWorkspace) step.live.hookWorkspace = change.hookWorkspace
+        if (next.sessionId || next.runId) {
+          const pending = (await loadDay(next.day)).filter((e) =>
+            e.reportedAt && e.reportedAt >= now && e.reportedAt - now <= GAP_MS && !e.capturedTitle && !e.edited &&
+            e.startedAt === e.endedAt && (!e.paneKey || e.paneKey === change.paneKey) &&
+            (!e.workspaceId || e.workspaceId === change.workspaceId) && (!e.agent || !agent || e.agent === agent) &&
+            !conflicts(e, change) && (e.runId && e.runId === next.runId || e.sessionId && e.sessionId === next.sessionId) &&
+            (!e.repo || e.repo === next.repo) && (!e.project || e.project === next.project))
+          if (pending.length === 1) {
+            const report = pending[0]!
+            step.live.entryId = report.id
+            next = { ...next, ...report, capturedTitle: next.title, startedAt: now, endedAt: null, agent: report.agent ?? agent,
+              workspace: next.workspace, workspaceId: next.workspaceId, branch: next.branch, repo: next.repo, project: next.project,
+              paneKey: next.paneKey, terminalId: next.terminalId, sessionId: next.sessionId ?? report.sessionId }
+          }
+        }
+        if (dirty) step.live.dirty = dirty
+        if (change.workspaceId && !next.workspaceId) next.workspaceId = step.live.workspaceId = change.workspaceId
+        for (const other of lives) {
+          const path = step.live.path
+          const nested = path && other.path && (path === other.path || path.startsWith(`${other.path}/`) || other.path.startsWith(`${path}/`))
+          if (other.closedAt !== null || (!nested && (!next.workspaceId || other.workspaceId !== next.workspaceId))) continue
+          other.shared = step.live.shared = true
+        }
+      }
       if (step.ended) {
         const where = await placeOf(next.workspaceId).catch(() => null)
-        if (where?.kind === 'folder' && next.project === where.project) {
-          // Another agent at work in this folder may have made its commits: trust only this pane's edits.
-          const hit = await folderRepo(where.path, next, overlapsOthers(lives, step.live, next.startedAt))
-          if (hit) next = withWork({ ...next, project: hit.project, repo: hit.repo, branch: hit.branch }, hit)
+        const shared = step.live.shared || overlapsOthers(lives, step.live, next.startedAt)
+        if (where?.kind === 'worktree' && step.live.path && !shared) next = withWork(next, await workSince(step.live.path, step.live.head, step.live.dirty))
+        if (where?.kind === 'folder' && !next.edited) {
+          const hit = await folderRepo(where.path, next, shared)
+          if (hit && (next.project === where.project || next.project === hit.project)) next = withWork({ ...next, project: hit.project, repo: hit.repo, branch: hit.branch }, hit)
         }
         if (next.sessionId && !next.sessionTitle) next = { ...next, sessionTitle: await sessionTitle(next) }
-        // Clean again: titles stored before cleaning still carry tags.
         const fromSession = next.sessionTitle && cleanTitle(next.sessionTitle, next.agent, next.workspace)
-        if (next.source === 'auto' && fromSession && next.title.endsWith(` in ${next.workspace}`)) next = { ...next, title: fromSession }
+        if (!next.edited && next.source === 'auto' && fromSession && next.title.endsWith(` in ${next.workspace}`)) next = { ...next, title: fromSession }
+        delete step.live.dirty
       }
       await putEntry(next)
-      const kept = sweep(lives.filter((l) => l.paneKey !== change.paneKey), now).keep
-      await orca.storage.set(LIVE_KEY, [...kept, step.live])
+      await orca.storage.set(LIVE_KEY, [...lives.filter((l) => l.entryId !== next.id), step.live])
     })
 
   /** Terminals given an asked summary, with when each reported done; null while working on it, `ARMING` until a session that was already idle starts on it. */
@@ -339,24 +407,44 @@ export default function activate(orca: OrcaWorkerApi): void {
     return onStatus({
       paneKey: event.paneKey,
       workspaceId: event.workspaceListId ?? event.workspaceId,
+      hookWorkspace: event.workspaceId,
       state,
       outcome: event.mainAgent?.outcome,
       title: event.title,
       terminalId: event.terminalId,
-      sessionId: event.sessionId
+      sessionId: event.sessionId,
+      receivedAt: event.receivedAt,
+      stateAt: event.mainAgent?.stateStartedAt && event.mainAgent.stateStartedAt <= event.receivedAt ? event.mainAgent.stateStartedAt : event.receivedAt,
+      runId: typeof record(event).runId === 'string' ? String(record(event).runId) : undefined
     }).catch((error: unknown) => orca.log(`Could not record an agent status: ${message(error)}`))
   })
 
+  const handledEdits = new Set<string>()
   orca.hooks.on('agent.tool.after', (event) => {
-    if (!event.terminalId) return
+    if (!event.terminalId || !editedFile(event.tool, event.input, null)) return
+    const receivedAt = Date.now()
     void serial(async () => {
-      const live = (await loadLives()).find((l) => l.terminalId === event.terminalId && l.closedAt === null)
+      if ((await orca.settings.get(AUTO_SETTING)) === false) return
+      if (event.callId) {
+        const key = JSON.stringify([event.terminalId, event.callId])
+        if (handledEdits.has(key)) return
+        handledEdits.add(key)
+        if (handledEdits.size > 512) handledEdits.delete(handledEdits.values().next().value!)
+      }
+      const lives = await loadLives()
+      const active = lives.filter((l) => l.terminalId === event.terminalId && l.closedAt === null &&
+        (!event.workspaceId || !l.workspaceId || event.workspaceId === l.workspaceId || event.workspaceId === l.hookWorkspace))
+      const live = active.length === 1 ? active[0] : null
       const file = live && editedFile(event.tool, event.input, live.path)
       if (!live || !file) return
       const entry = await findEntry(live.day, live.entryId)
       if (!entry) return
       const next = withWork(entry, { files: [file] })
-      if (next !== entry) await putEntry(next)
+      if (next !== entry) {
+        await putEntry(next)
+        live.lastAt = Math.max(live.lastAt, receivedAt)
+        await orca.storage.set(LIVE_KEY, lives)
+      }
     }).catch((error: unknown) => orca.log(`Could not record a tool call: ${message(error)}`))
   })
 
@@ -460,36 +548,57 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   const tools: ToolHandlers = {
-    report: async (args, meta) => {
+    report: (args, meta) => serial(async () => {
+      const now = Date.now()
       const report = parseReport(args)
+      const caller = fromMeta(meta)
+      if (caller.sessionId && report.sessionId && caller.sessionId !== report.sessionId) throw new InvalidInput('Conflicting session IDs')
+      if (caller.sessionId) report.sessionId = caller.sessionId
       const cwd = report.cwd ? await realpath(report.cwd).catch(() => report.cwd!) : null
       const place = cwd ? (placeOfPath(await listPlaces(), cwd) ?? placeOfPath(await listPlaces(true), cwd)) : null
       const nested = cwd ? await repoAt(cwd, place) : null
-      const caller = fromMeta(meta)
-      return serial(async () => {
-        const now = Date.now()
-        const target = reportTarget(await loadLives(), place?.workspaceId ?? null, now)
-        const current = target ? await findEntry(target.day, target.entryId) : null
-        const base =
-          current ??
-          newEntry(newId(), now, {
-            endedAt: now,
-            agent: caller.agent,
-            sessionId: caller.sessionId,
-            project: place?.project ?? null,
-            repo: place?.repo ?? null,
-            workspaceId: place?.workspaceId ?? null,
-            workspace: place?.workspace ?? null,
-            branch: place?.branch ?? null
-          })
-        let entry = applyReport(base, report)
-        if (nested) entry = { ...entry, ...nested }
-        if (entry.sessionId && !entry.sessionTitle) entry = { ...entry, sessionTitle: await sessionTitle(entry) }
-        await putEntry(entry)
-        const where = entry.project ?? entry.workspace
-        return `Logged "${entry.title}"${where ? ` under ${where}` : ''} on ${entry.day}.`
+      const lives = (await orca.settings.get(AUTO_SETTING)) === false ? [] : await tidy(now)
+      const recent = lives.filter((l) => place ? l.workspaceId === place.workspaceId : !cwd && (report.sessionId || report.paneKey || report.runId))
+      const today = dayOf(now)
+      const days = new Set([today, ...recent.map((l) => l.day)])
+      if (report.reportId || now - new Date(`${today}T00:00:00`).getTime() < GAP_MS) days.add(addDays(today, -1))
+      const entries = (await Promise.all([...days].map(loadDay))).flat()
+      const byId = new Map(entries.map((e) => [e.id, e]))
+      const candidates = recent.flatMap((live) => {
+        const entry = byId.get(live.entryId)
+        if (!entry || (nested && entry.repo && nested.label.repo && entry.repo !== nested.label.repo)) return []
+        if (nested && entry.project !== place?.project && entry.project !== nested.label.project) return []
+        return [{ live, entry }]
       })
-    },
+      const target = reportTarget(candidates, place, now, report, caller.agent, nested?.root ?? null)
+      const current = target?.entry
+      const key = createHash('sha256').update(JSON.stringify([caller.agent, { ...report, cwd }])).digest('hex')
+      const duplicate = entries.find((e) => {
+        if (e.reportKey !== key) return false
+        if (report.reportId) return true
+        if (!e.reportedAt || now - e.reportedAt >= GAP_MS) return false
+        if (!current) return Boolean(report.runId || (report.sessionId && candidates.length === 0))
+        return current.id === e.id || (current.source === 'agent' && e.paneKey === current.paneKey && e.reportedAt >= current.startedAt)
+      })
+      if (duplicate) return `Already logged "${duplicate.title}" on ${duplicate.day}.`
+      const fill = current && target.live.stateAt !== undefined && current.source === 'auto' && !current.edited && !current.body
+      const base = fill ? current : newEntry(newId(), now, {
+        endedAt: now, project: place?.project ?? current?.project ?? null, repo: place?.repo ?? current?.repo ?? null,
+        workspaceId: place?.workspaceId ?? current?.workspaceId ?? null, workspace: place?.workspace ?? current?.workspace ?? null,
+        branch: place?.branch ?? current?.branch ?? null
+      })
+      let entry: Entry = {
+        ...applyReport(base, report), ...nested?.label, reportKey: key, reportedAt: now,
+        agent: current?.agent ?? caller.agent, sessionId: current?.sessionId ?? report.sessionId ?? null,
+        terminalId: current?.terminalId ?? null, paneKey: current?.paneKey ?? report.paneKey ?? null
+      }
+      const runId = current?.runId ?? report.runId
+      if (runId) entry.runId = runId
+      if (entry.sessionId && !entry.sessionTitle) entry = { ...entry, sessionTitle: await sessionTitle(entry) }
+      await putEntry(entry)
+      const where = entry.project ?? entry.workspace
+      return `Logged "${entry.title}"${where ? ` under ${where}` : ''} on ${entry.day}.`
+    }),
     summary: async (args) => {
       const { scope, name, text } = record(args)
       if (!isScope(scope)) throw new InvalidInput('scope must be day, week or project')
@@ -505,7 +614,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const patch = checked(() => parsePatch(input))
     return serial(async () => {
       const entry = await entryOf(input)
-      const next: Entry = { ...entry, ...patch }
+      const next: Entry = { ...entry, ...patch, edited: true }
       await putEntry(next)
       return next
     })
@@ -520,6 +629,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (entries.length) days[entry.day] = entries.length
       else delete days[entry.day]
       await orca.storage.set(DAYS_KEY, days)
+      const lives = await loadLives()
+      if (lives.some((l) => l.entryId === entry.id)) await orca.storage.set(LIVE_KEY, lives.filter((l) => l.entryId !== entry.id))
       return { removed: 1 }
     })
   )
@@ -529,8 +640,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     const context = await orca.host.call('workspace.readContext').catch(() => null)
     if (!context) return null
     const list = await listPlaces(true)
-    return list.find((p) => p.workspaceId === context.workspaceId) ?? list.find((p) => p.workspace === context.displayName && p.branch === context.branch) ?? null
+    if (context.workspaceId) return list.find((p) => p.workspaceId === context.workspaceId) ?? null
+    const matches = list.filter((p) => p.workspace === context.displayName && p.branch === context.branch)
+    return matches.length === 1 ? matches[0]! : null
   }
+
+  const stopOrganizer = organizer(orca, { focusedPlace, loadDay, ensureIgnore, timeoutMs: options.organizeMs })
 
   /** The focused workspace's agent sessions that have a terminal; `busy` while working or blocked, `at` when its state began. */
   const sessionsHere = async (): Promise<(TargetSession & { at: number })[]> => {
@@ -645,8 +760,13 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('entry.open', async (input) => {
     const entry = await entryOf(input)
-    if (entry.terminalId) {
-      const focused = await orca.host.call('terminal.focus', { terminalId: entry.terminalId }).catch(() => null)
+    const terminal = entry.terminalId
+    const linked = terminal && entry.sessionId && entry.workspaceId
+      ? await orca.host.call('agents.list', { workspaceId: entry.workspaceId }).catch(() => null)
+      : null
+    const reused = linked?.agents.some((a) => a.terminalId === terminal && a.sessionId && a.sessionId !== entry.sessionId)
+    if (terminal && !reused) {
+      const focused = await orca.host.call('terminal.focus', { terminalId: terminal }).catch(() => null)
       if (focused?.focused) return { opened: 'terminal' }
     }
     if (!entry.workspaceId) throw invalid('This entry names no workspace')
@@ -712,17 +832,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (key === dayKey(dayOf(Date.now()))) refreshStatus()
   })
   refreshStatus()
-  const timer = setInterval(refreshStatus, STATUS_REFRESH_MS)
+  const timer = setInterval(() => {
+    refreshStatus()
+    void serial(() => tidy(Date.now())).catch((error: unknown) => orca.log(`Could not close quiet spans: ${message(error)}`))
+  }, STATUS_REFRESH_MS)
 
   // Closes spans that went quiet while Orca was away, drops summaries that never came, and looks again for those still due.
   serial(async () => {
     const now = Date.now()
-    const { keep, stale } = sweep(await loadLives(), now)
-    for (const live of stale) {
-      const entry = await findEntry(live.day, live.entryId)
-      if (entry) await putEntry(closeStale(entry, live))
-    }
-    if (stale.length) await orca.storage.set(LIVE_KEY, keep)
+    await tidy(now)
     const pending = await loadPending()
     const fresh = pending.filter((p) => now - p.at < PENDING_MS)
     if (fresh.length !== pending.length) await orca.storage.set(PENDING_KEY, fresh)
@@ -749,6 +867,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     clearInterval(timer)
     for (const w of watchers.values()) clearTimeout(w.timer)
     watchers.clear()
+    await stopOrganizer()
     await (await listening)?.close()
   }
 }

@@ -71,7 +71,8 @@ function whatParts(entry: Entry): string[] {
   if (entry.files.length) parts.push(plural(entry.files.length, 'file'))
   if (entry.commits.length) parts.push(plural(entry.commits.length, 'commit'))
   if (entry.next.length) parts.push(plural(entry.next.length, 'next step'))
-  if (entry.endedAt === null) parts.push('working…')
+  if (entry.paused) parts.push(entry.paused)
+  else if (entry.endedAt === null && entry.status !== 'blocked' && entry.status !== 'failed') parts.push('working…')
   else if (entry.status) parts.push(entry.status)
   return parts
 }
@@ -85,10 +86,13 @@ const SEP = '<span class="sep"> · </span>'
 function metaHtml(entry: Entry): string {
   const segments: { cls: string; html: string; title?: string }[] = []
   if (entry.agent) segments.push({ cls: 'meta-agent', html: esc(entry.agent) })
+  const alert = entry.status === 'blocked' || entry.status === 'failed' ? entry.status : entry.paused ?? (entry.status === 'partial' ? entry.status : null)
+  if (alert) segments.push({ cls: `task-${alert}`, html: alert })
   if (entry.sessionTitle) segments.push({ cls: 'meta-session', html: esc(entry.sessionTitle), title: entry.sessionTitle })
   if (entry.kind) segments.push({ cls: 'meta-kind', html: esc(entry.kind) })
   const rest = whatParts(entry)
     .slice(entry.kind ? 1 : 0)
+    .filter((p) => p !== alert)
     .map((p) => (p === 'working…' ? '<span class="working">working…</span>' : esc(p)))
     .join(SEP)
   if (rest) segments.push({ cls: 'meta-what', html: rest })
@@ -100,13 +104,12 @@ function metaHtml(entry: Entry): string {
 const chip = (text: string, kind: string, title: string): string =>
   `<span class="chip is-${kind}" title="${esc(title)}">${esc(text)}</span>`
 
-/** Rows: project and branch (not main or master), one line, each truncating; the meta line names the agent. `full` (the details) shows every branch, the agent, kind and labels, and wraps. */
+/** The timeline skips main and master. Details show every branch, kind and label; Session names the agent. */
 export function chipsHtml(entry: Entry, full = false): string {
   const branch = entry.branch && (full || !/^(main|master)$/.test(entry.branch)) ? entry.branch : null
   const chips = [
     entry.project ? chip(entry.project, 'project', `Project: ${entry.project}`) : '',
-    branch ? chip(branch, 'branch', `Branch: ${branch}`) : '',
-    full && entry.agent ? chip(entry.agent, 'agent', `Agent: ${entry.agent}`) : ''
+    branch ? chip(branch, 'branch', `Branch: ${branch}`) : ''
   ]
   if (full) {
     if (entry.kind) chips.push(chip(entry.kind, 'kind', `Kind: ${entry.kind}`))
@@ -126,10 +129,18 @@ function previewHtml(body: string): string {
   return text ? `<span class="entry-preview">${esc(text.slice(0, PREVIEW_MAX))}</span>` : ''
 }
 
-/** One timeline entry: time, a dot in its project's colour on the rail, title, chips and a quiet meta line; `wide` (the Day view) adds a preview of the body. */
-export function entryRowHtml(entry: Entry, selected: boolean, wide = false): string {
-  const running = entry.endedAt === null
-  return `<li class="entry${running ? ' is-running' : ''}${selected ? ' is-selected' : ''}" data-id="${esc(entry.id)}"><time class="entry-time">${timeOf(entry.startedAt)}</time><span class="entry-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span><button class="entry-main" type="button" data-action="open-entry" data-id="${esc(entry.id)}"><span class="entry-title">${esc(entry.title)}</span>${chipsHtml(entry)}${metaHtml(entry)}${wide ? previewHtml(entry.body) : ''}</button></li>`
+export function entryTimeHtml(entry: Entry, multi: boolean): string {
+  const date = multi ? `<span>${dayLabel(entry.day, entry.day).slice(4)}</span> ` : ''
+  return `<time class="entry-time">${date}${timeOf(entry.startedAt)}</time>`
+}
+
+/** Grouped rows supply a compact title and metadata; the timeline retains the original chips and session. */
+export function entryRowHtml(entry: Entry, selected: boolean, wide = false, multi = false, activity?: { title: string; meta: string }): string {
+  const running = entry.endedAt === null && !entry.paused
+  const name = activity?.title ?? entry.title
+  const original = name === entry.title ? '' : `<span class="sr-only">: ${esc(entry.title)}</span>`
+  const content = `<span class="entry-title">${esc(name)}${original}</span>${activity?.meta ?? chipsHtml(entry) + metaHtml(entry)}`
+  return `<li class="entry${running ? ' is-running' : ''}${selected ? ' is-selected' : ''}" data-id="${esc(entry.id)}">${entryTimeHtml(entry, multi)}<span class="entry-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span><button class="entry-main" type="button" data-action="open-entry" data-id="${esc(entry.id)}" aria-current="${selected}" title="${esc(entry.title)}">${content}${wide ? previewHtml(entry.body) : ''}</button></li>`
 }
 
 /** Newest first; `wide`: the Day view's rundown. */
@@ -140,8 +151,9 @@ export const timelineHtml = (entries: readonly Entry[], selectedId: string | nul
 
 /** A Days column's row: time, dot and title, then a quiet meta line (project · agent · status) once the column is wide enough; a narrow column stacks dot and time over the title. */
 function miniHtml(entry: Entry, selected: boolean): string {
-  const meta = [entry.project, entry.agent, entry.endedAt === null ? 'working…' : entry.status].filter(Boolean).join(' · ')
-  return `<li><button class="mini${entry.endedAt === null ? ' is-running' : ''}${selected ? ' is-selected' : ''}" type="button" data-action="open-entry" data-id="${esc(entry.id)}" title="${esc([entry.title, entry.project, ...whoParts(entry)].filter(Boolean).join(' · '))}"><span class="mini-head"><span class="mini-time">${timeOf(entry.startedAt)}</span><span class="mini-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span></span><span class="mini-body"><span class="mini-title">${esc(entry.title)}</span>${meta ? `<span class="mini-meta">${esc(meta)}</span>` : ''}</span></button></li>`
+  const meta = [entry.project, entry.agent, entry.paused ?? (entry.endedAt === null ? 'working…' : entry.status)].filter(Boolean).join(' · ')
+  const running = entry.endedAt === null && !entry.paused
+  return `<li><button class="mini${running ? ' is-running' : ''}${selected ? ' is-selected' : ''}" type="button" data-action="open-entry" data-id="${esc(entry.id)}" title="${esc([entry.title, entry.project, ...whoParts(entry)].filter(Boolean).join(' · '))}"><span class="mini-head"><span class="mini-time">${timeOf(entry.startedAt)}</span><span class="mini-dot" data-slot="${slotOf(entry.project)}" aria-hidden="true"></span></span><span class="mini-body"><span class="mini-title">${esc(entry.title)}</span>${meta ? `<span class="mini-meta">${esc(meta)}</span>` : ''}</span></button></li>`
 }
 
 // Days
@@ -184,13 +196,6 @@ function splitHtml(button: string, list: string | null, disabled: boolean, class
   return `<span class="split ${className}">${button}${more}</span>`
 }
 
-/** Each project's latest title, for a day nobody summarized yet. */
-const gist = (digest: Digest): string =>
-  digest.projects
-    .slice(0, 3)
-    .map((p) => (p.name === NO_PROJECT ? p.titles[0] : `${p.name}: ${p.titles[0]}`))
-    .join(' · ')
-
 /** The summary format's `###` labels and the kind each one's dot shows. */
 const SUM_KINDS: Readonly<Record<string, string>> = { Achieved: 'achieved', 'In progress': 'progress', Done: 'done', 'To do': 'todo' }
 const SUM_LABEL = /<p class="md-h md-h3">(Achieved|In progress|Done|To do)\s*<\/p>/g
@@ -213,7 +218,7 @@ function overviewOf(text: string): string | null {
   return body.some((l) => l.trim()) && rest.some((l) => l.trim()) ? body.join('\n') : null
 }
 
-/** Eyebrow, the digest line (of what the filters keep), then the agent's summary (clamped; a formatted one shows only its Overview until More) or one muted line; `ask` adds the Summarize link and its ▾ (`menu`: its open list). `whole`: set while filters narrow the digest, it says the stored summary covers more, e.g. "Summary of the whole day". */
+/** The digest follows the filters. A stored summary can cover more; `whole` says when it does. */
 export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: { scope: string; menu?: string | null } | null, whole: string | null = null): string {
   const link =
     s.asking !== null
@@ -225,9 +230,7 @@ export function cardHtml(eyebrow: string, digest: Digest, s: SummaryView, ask: {
   const overview = s.summary && !s.expanded ? overviewOf(s.summary.text) : null
   const body = s.summary
     ? `${note}<div class="sum${s.expanded ? ' is-open' : overview !== null ? ' is-gist' : ''}"><div class="md sum-text">${summaryHtml(overview ?? s.summary.text)}</div></div><div class="sum-foot"><button class="link sum-more" type="button" data-action="toggle-summary">${s.expanded ? 'Less' : 'More'}</button>${copyButtonHtml('copy-summary', summaryKey(s.summary.scope, s.summary.name), 'Copy the summary as markdown', s.copied ?? null)}</div>`
-    : digest.entries
-      ? `<p class="card-quiet">${esc(gist(digest))}</p>`
-      : ''
+    : ''
   return `<section class="card"><div class="card-head"><span class="eyebrow">${esc(eyebrow)}</span>${link}</div><p class="card-line">${esc(digestLine(digest))}</p>${body}</section>`
 }
 
@@ -321,7 +324,8 @@ export function entryMenuItems(entry: Entry, sub: EntryMenu, projects: readonly 
 export function whenText(entry: Entry): string {
   const parts = [`${timeOf(entry.startedAt)} – ${entry.endedAt === null ? 'now' : timeOf(entry.endedAt)}`]
   if (entry.activeMs >= 60_000) parts.push(`${duration(entry.activeMs)} active`)
-  parts.push(entry.endedAt === null ? 'working…' : (entry.status ?? ''))
+  parts.push(entry.paused ?? (entry.endedAt === null ? 'working…' : (entry.status ?? '')))
+  if (entry.endedAt === null && entry.status) parts.push(entry.status)
   return parts.filter(Boolean).join(' · ')
 }
 
@@ -349,7 +353,7 @@ export type DetailsBody = { editingTitle: boolean; allFiles: boolean; sessionOnl
 
 /** Which agent and session did the work, how it was recorded, and a way to see only that session. */
 function sessionHtml(entry: Entry, only: boolean): string {
-  if (!entry.agent && !entry.sessionId && !entry.sessionTitle) return ''
+  if (!entry.agent && !entry.sessionId && !entry.sessionTitle && entry.source === 'auto' && !entry.paneKey) return ''
   const title = entry.sessionTitle
     ? `<span class="session-title" title="${esc(entry.sessionTitle)}">${esc(entry.sessionTitle)}</span>`
     : '<span class="session-title is-untitled">Untitled session</span>'
@@ -360,7 +364,9 @@ function sessionHtml(entry: Entry, only: boolean): string {
     : only
       ? '<button class="link session-only" type="button" data-action="clear-filter" data-key="session">Show all sessions</button>'
       : `<button class="link session-only" type="button" data-action="only-session" data-value="${esc(entry.sessionId)}">Show only this session</button>`
-  const body = `<p class="session"><span class="session-agent">${esc(entry.agent ?? 'Agent')}</span>${SEP}${title}</p><p class="session-meta">${id}${source}</p>${action}`
+  const captured = entry.capturedTitle ? `<p class="session-meta">Captured automatically: ${esc(entry.capturedTitle)}</p>` : ''
+  const outcome = entry.outcome ? `${SEP}Run: ${esc(entry.outcome)}` : ''
+  const body = `<p class="session"><span class="session-agent">${esc(entry.agent ?? 'Agent')}</span>${SEP}${title}</p><p class="session-meta">${id}${source}${outcome}</p>${captured}${action}`
   return section('session', 'Session', null, body)
 }
 
@@ -368,8 +374,10 @@ function sessionHtml(entry: Entry, only: boolean): string {
 export function detailsBodyHtml(entry: Entry, v: DetailsBody): string {
   const title = v.editingTitle
     ? `<textarea id="d-title-input" class="d-title d-title-input" rows="1" maxlength="200" aria-label="Title" spellcheck="false">${esc(entry.title)}</textarea>`
-    : `<h2 class="d-title" data-action="edit-title" title="Click to rename">${esc(entry.title)}</h2>`
-  const parts = [`<p class="d-time${entry.endedAt === null ? ' is-running' : ''}">${esc(whenText(entry))}</p>`, title, chipsHtml(entry, true), sessionHtml(entry, v.sessionOnly)]
+    : `<h2 class="d-heading"><button type="button" class="d-title" data-action="edit-title" title="Rename activity">${esc(entry.title)}</button></h2>`
+  const state = entry.status === 'blocked' || entry.status === 'failed' ? entry.status : entry.paused
+  const tone = state ? ` task-${state}` : entry.endedAt === null ? ' is-running' : ''
+  const parts = [`<p class="d-time${tone}">${esc(whenText(entry))}</p>`, title, chipsHtml(entry, true), sessionHtml(entry, v.sessionOnly)]
   if (entry.body.trim()) parts.push(section('body', 'What changed', null, `<div class="md">${renderMarkdown(entry.body)}</div>`))
   if (entry.files.length) {
     const shown = v.allFiles ? entry.files : entry.files.slice(0, FILES_SHOWN)
@@ -580,7 +588,7 @@ export function themeButtonHtml(appearance: Appearance): string {
 type Segment = { value: string; label: string; title?: string }
 
 /** Options side by side; the raised thumb slides to the checked one (`data-index`). */
-function segmentedHtml(action: string, ariaLabel: string, segments: readonly Segment[], value: string, className = ''): string {
+export function segmentedHtml(action: string, ariaLabel: string, segments: readonly Segment[], value: string, className = ''): string {
   const buttons = segments
     .map((s) => {
       const title = s.title ? ` title="${esc(s.title)}" aria-label="${esc(s.title)}"` : ''
@@ -666,7 +674,7 @@ export function clockLayout(entries: readonly Entry[], day: string, now: number,
       lanes,
       top: at(from),
       height: pct(at(to) - at(from)),
-      running: e.endedAt === null,
+      running: e.endedAt === null && !e.paused,
       faded: !matches(e, filter, now)
     }))
   // Now shows on its own day, once the clock has begun.
@@ -694,16 +702,16 @@ export function dayClockHtml(layout: ClockLayout, selectedId: string | null): st
   const range = layout.range ? `<div class="clock-range" data-top="${layout.range.top}" data-height="${layout.range.height}" aria-hidden="true"></div>` : ''
   const blocks = layout.blocks.map(
     (b) =>
-      `<button class="block${b.running ? ' is-running' : ''}${b.id === selectedId ? ' is-selected' : ''}${b.faded ? ' is-faded' : ''}" type="button" data-action="clock-entry" data-id="${esc(b.id)}" data-slot="${b.slot}" data-top="${b.top}" data-height="${b.height}" data-lane="${b.lane}" data-lanes="${b.lanes}" aria-label="${esc(`${b.title}, ${b.time}`)}" title="${esc(`${b.title}\n${b.time} · ${b.label}`)}"><span class="block-title">${esc(b.title)}</span></button>`
+      `<button class="block${b.running ? ' is-running' : ''}${b.id === selectedId ? ' is-selected' : ''}${b.faded ? ' is-faded' : ''}" type="button" data-action="clock-entry" data-id="${esc(b.id)}" data-slot="${b.slot}" data-top="${b.top}" data-height="${b.height}" data-lane="${b.lane}" data-lanes="${b.lanes}" aria-current="${b.id === selectedId}" aria-label="${esc(`${b.title}, ${b.time}`)}" title="${esc(`${b.title}\n${b.time} · ${b.label}`)}"><span class="block-title">${esc(b.title)}</span></button>`
   )
   const now = layout.now === null ? '' : `<div class="clock-now" data-top="${layout.now}" aria-hidden="true"></div>`
   return `<div class="clock" data-hours="${layout.end - layout.start}"><div class="clock-grid">${hours.join('')}</div><div class="clock-blocks">${range}${blocks.join('')}</div>${now}</div>`
 }
 
 /** The Day view: the day clock as a slim minimap beside the rundown, which is the sidebar's timeline with a preview of each body. `layout`: null on a day with nothing logged; `empty`: what the rundown says when nothing shows. */
-export function dayViewHtml(layout: ClockLayout | null, shown: readonly Entry[], selectedId: string | null, empty: string): string {
+export function dayViewHtml(layout: ClockLayout | null, shown: readonly Entry[], selectedId: string | null, empty: string, grouped: string | null = null): string {
   const clock = layout ? `<div class="day-clock">${dayClockHtml(layout, selectedId)}</div>` : ''
-  const rundown = shown.length ? timelineHtml(shown, selectedId, true) : emptyHtml(empty)
+  const rundown = grouped ?? (shown.length ? timelineHtml(shown, selectedId, true) : emptyHtml(empty))
   return `<div class="day${layout ? '' : ' is-bare'}">${clock}<div class="rundown">${rundown}</div></div>`
 }
 

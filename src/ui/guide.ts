@@ -18,6 +18,10 @@ When you finish a task, or stop before it is done, call the \`report\` tool of t
 - \`labels\`: extra labels, such as an area or a ticket.
 - \`links\`: URLs of issues, pull requests or docs.
 - \`cwd\`: the absolute path of the directory you worked in; it picks the project.
+- \`sessionId\`: agent session ID, only if known.
+- \`paneKey\`: Orca pane key, only if known.
+- \`runId\`: host run ID, only if known.
+- \`reportId\`: unique report ID; reuse only for an identical retry.
 
 Call \`summary\` only when a prompt asks you for a summary, with the scope and name it gives.
 
@@ -36,10 +40,20 @@ export const GUIDE_SECTIONS: readonly Section[] = [
     items: [
       '**Captured**: when an agent works in Orca, each stretch of work becomes one entry, with its commits and changed files from git. The run’s outcome sets the status.',
       '**Reported**: agents write what they did, and what is left, through the `report` tool of the `umlando` MCP server.',
-      'Every entry shows its time, project, branch, agent and session. Click one for its details.',
+      'Waiting time does not count. A new run starts a new entry. Click one for details and the agent and session, when known.',
       'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks the agent of the focused workspace to write it up (a working one takes it after what it is doing), lets you pick when there are several, or starts one when there is none. **▾** beside it picks another session or a new one; hover **Asking…** to cancel.',
       'A written summary is a résumé per project: **Achieved**, **In progress**, **Done** and **To do**.',
       'Umlando stays light; {light} in the header matches Orca’s theme instead, and {auto} makes it light again.'
+    ]
+  },
+  {
+    id: 'grouping',
+    title: 'Activity grouping',
+    items: [
+      '**Grouped** finds related tasks locally after filters. Expand a group to see its original entries. **Timeline** shows them in time order.',
+      'Use ↑/↓ between grouped rows and Enter to open. **Separate** in an expanded heading corrects a group. **Reset to local** clears all separations and AI groups. Counts and summaries use the original entries.',
+      '**Organize with AI** previews up to 60 activities: temporary numbers, titles, branches and filenames. Choose an agent and **Send** to start a new session. Its provider may see this list and charge you.',
+      'Review the groups, then **Apply groups** or **Cancel**. After five minutes, start again. Cancel stops waiting, not the agent.'
     ]
   },
   {
@@ -78,7 +92,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
     id: 'practice',
     title: 'Good practice',
     items: [
-      'Ask agents to report once per task, with `cwd`: it picks the project and joins the captured entry.',
+      'Ask agents to report once per task, with `cwd`. Ambiguous reports stay separate; a report never replaces another.',
       'Titles that say the outcome: “Fix login redirect loop”, not “Worked on auth”.',
       'Stopping early: `status` partial or blocked, with what is left in `next`.',
       'An entry under the wrong project: {dots} → **Move to project** in its details.',

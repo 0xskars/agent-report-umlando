@@ -28,13 +28,16 @@ test('working opens an entry; waiting pauses the clock; done closes it with the 
   assert.equal(done.entry.status, 'done')
 })
 
-test('work resuming within the gap continues the entry; after it, a new one starts', () => {
+test('every completed run stays distinct, even within the gap; replays never reopen it', () => {
   const open = stepStatus(null, { paneKey: 'p1', state: 'working' }, ctx(T0))!
   const done = stepStatus(open, { paneKey: 'p1', state: 'done', outcome: 'failure' }, ctx(T0 + 5 * MIN))!
   assert.equal(done.entry.status, 'failed')
   const again = stepStatus(done, { paneKey: 'p1', state: 'working' }, ctx(T0 + 5 * MIN + GAP_MS))!
-  assert.ok(!again.created)
-  assert.equal(again.entry.id, open.entry.id)
+  assert.ok(again.created)
+  assert.notEqual(again.entry.id, open.entry.id)
+  assert.equal(again.entry.activeMs, 0)
+  assert.equal(stepStatus(done, { paneKey: 'p1', state: 'working' }, ctx(T0)), null)
+  assert.equal(stepStatus(done, { paneKey: 'p1', state: 'done' }, ctx(T0 + 7 * MIN)), null)
   assert.equal(again.entry.endedAt, null)
   assert.equal(again.entry.status, null)
   const later = stepStatus(done, { paneKey: 'p1', state: 'working' }, ctx(T0 + 6 * MIN + GAP_MS))!
@@ -59,17 +62,33 @@ const live = (over: Partial<Live>): Live => ({
   workingSince: null, lastAt: T0, closedAt: null, head: null, path: '/work/acme-web', ...over
 })
 
-test('a report goes to the working span of its workspace, else an open one, else a recent one', () => {
-  const working = live({ paneKey: 'a', entryId: 'working', workingSince: T0, lastAt: T0 })
-  const waiting = live({ paneKey: 'b', entryId: 'waiting', lastAt: T0 + MIN })
-  const ended = live({ paneKey: 'c', entryId: 'ended', closedAt: T0, lastAt: T0 + 2 * MIN })
-  const other = live({ paneKey: 'd', entryId: 'other', workspaceId: 'ws-api', workingSince: T0 })
-  assert.equal(reportTarget([working, waiting, ended, other], 'ws-web', T0 + 3 * MIN)?.entryId, 'working')
-  assert.equal(reportTarget([waiting, ended], 'ws-web', T0 + 3 * MIN)?.entryId, 'waiting')
-  assert.equal(reportTarget([ended], 'ws-web', T0 + 3 * MIN)?.entryId, 'ended')
-  assert.equal(reportTarget([ended], 'ws-web', T0 + GAP_MS + MIN), null)
-  assert.equal(reportTarget([working], null, T0)?.entryId, 'working')
-  assert.equal(reportTarget([working, other], null, T0), null)
+test('a report needs independent identity or task evidence, never a recency tie-break', () => {
+  const a = stepStatus(null, { paneKey: 'a', state: 'working', sessionId: 's1', title: 'Fix login redirect' }, ctx(T0))!
+  const b = stepStatus(null, { paneKey: 'b', state: 'working', sessionId: 's2', title: 'Fix login redirect' }, ctx(T0 + MIN))!
+  const report = { title: 'Fix login redirect', cwd: place.path }
+  assert.equal(reportTarget([a, b], place, T0 + MIN, report, null, null), null)
+  assert.equal(reportTarget([a, b], place, T0 + MIN, { ...report, sessionId: 's1' }, null, null), a)
+  assert.equal(reportTarget([a, b], place, T0 + MIN, { ...report, paneKey: 'b' }, null, null), b)
+  const run = stepStatus(null, { paneKey: 'c', state: 'working', sessionId: 's1', runId: 'r', title: 'Redirect' }, ctx(T0))!
+  assert.equal(reportTarget([a, run], place, T0 + MIN, { ...report, sessionId: 's1', runId: 'r' }, null, null), run)
+  assert.equal(reportTarget([a], place, T0 + MIN, { title: 'Upload avatar' }, null, null), null)
+  assert.equal(reportTarget([a], null, T0 + MIN, { title: report.title }, null, null), null)
+  assert.equal(reportTarget([a], null, T0 + MIN, { title: report.title, sessionId: 's1' }, null, null), a)
+  assert.equal(reportTarget([a], null, T0 + MIN, { ...report, sessionId: 's1' }, null, null), null)
+  const done = stepStatus(a, { paneKey: 'a', state: 'done' }, ctx(T0 + MIN))!
+  assert.equal(reportTarget([done], place, T0 + 2 * MIN, report, null, null), done)
+  assert.equal(reportTarget([done], place, T0 + 2 * MIN + GAP_MS, report, null, null), null)
+})
+
+test('midnight keeps the start day, not waiting time, and a subsequent run starts on its own day', () => {
+  const at = new Date(2026, 11, 5, 23, 58).getTime()
+  const open = stepStatus(null, { paneKey: 'p', state: 'working' }, ctx(at))!
+  const paused = stepStatus(open, { paneKey: 'p', state: 'blocked' }, ctx(at + MIN))!
+  assert.equal(paused.entry.paused, 'blocked')
+  const back = stepStatus(paused, { paneKey: 'p', state: 'working' }, ctx(at + 4 * MIN))!
+  const end = stepStatus(back, { paneKey: 'p', state: 'done' }, ctx(at + 5 * MIN))!
+  assert.deepEqual([end.entry.day, end.entry.activeMs, end.entry.paused], ['2026-12-05', 2 * MIN, undefined])
+  assert.equal(stepStatus(end, { paneKey: 'p', state: 'working' }, ctx(at + 6 * MIN))!.entry.day, '2026-12-06')
 })
 
 test('sweep keeps open and recently ended spans, and hands back quiet ones', () => {

@@ -31,6 +31,13 @@ export type Entry = {
   paneKey: string | null
   terminalId: string | null
   sessionId: string | null
+  runId?: string
+  capturedTitle?: string
+  outcome?: string
+  paused?: 'blocked' | 'waiting'
+  edited?: boolean
+  reportKey?: string
+  reportedAt?: number
   /** The agent session's own title, from Orca's session history. */
   sessionTitle: string | null
   files: string[]
@@ -105,6 +112,12 @@ export function parseEntry(value: unknown): Entry | null {
     paneKey: str(v.paneKey),
     terminalId: str(v.terminalId),
     sessionId: str(v.sessionId),
+    ...(str(v.runId) && { runId: String(v.runId) }),
+    ...(str(v.capturedTitle) && { capturedTitle: String(v.capturedTitle) }),
+    ...(str(v.outcome) && { outcome: String(v.outcome) }),
+    ...(v.paused === 'blocked' || v.paused === 'waiting' ? { paused: v.paused } : {}),
+    ...(v.edited === true && { edited: true }),
+    ...(str(v.reportKey) && { reportKey: String(v.reportKey), reportedAt: num(v.reportedAt, 0) }),
     sessionTitle: str(v.sessionTitle),
     files: strings(v.files),
     commits: (Array.isArray(v.commits) ? v.commits : []).flatMap((c) => {
@@ -169,6 +182,10 @@ export type Report = {
   labels?: string[]
   links?: string[]
   cwd?: string
+  sessionId?: string
+  paneKey?: string
+  runId?: string
+  reportId?: string
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
@@ -218,20 +235,30 @@ export function parseReport(input: unknown): Report {
   if (next) report.next = next
   if (labels) report.labels = labels
   if (links) report.links = links
-  if (typeof v.cwd === 'string' && v.cwd.trim()) report.cwd = v.cwd.trim()
+  if (typeof v.cwd === 'string' && v.cwd.trim()) {
+    report.cwd = v.cwd.trim()
+    if (!/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(report.cwd)) throw new InvalidInput('cwd must be an absolute path')
+  }
+  for (const key of ['sessionId', 'paneKey', 'runId', 'reportId'] as const) {
+    const id = v[key]
+    if (id == null) continue
+    if (typeof id !== 'string' || !id.trim() || id.length > ITEM_MAX) throw new InvalidInput(`${key} must be a short identifier`)
+    report[key] = id.trim()
+  }
   return report
 }
 
 const union = (a: readonly string[], b: readonly string[] | undefined): string[] => [...new Set([...a, ...(b ?? [])])]
 
-/** An entry with a report's words: the latest title wins, bodies add up. */
+/** A report can fill a capture once; another report needs its own entry. */
 export function applyReport(entry: Entry, report: Report): Entry {
-  const body = !report.body ? entry.body : entry.source === 'agent' && entry.body ? `${entry.body}\n\n${report.body}` : report.body
+  if (entry.source === 'agent' || entry.edited) throw new InvalidInput('This activity already has a report or edits')
   return {
     ...entry,
     source: 'agent',
+    ...(entry.paneKey && { capturedTitle: entry.capturedTitle ?? entry.title }),
     title: report.title,
-    body,
+    body: report.body ?? entry.body,
     kind: report.kind ?? entry.kind,
     status: report.status ?? entry.status,
     next: report.next ?? entry.next,
