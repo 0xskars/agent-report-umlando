@@ -44,6 +44,7 @@ orca plugin release-entry .                     # the catalog entry builds
 | `src/capture.ts` | Pure span rules: which pane is working, when an entry continues or closes. |
 | `src/summary.ts` | Pure summaries: digests, durations, weeks, scopes and their storage keys. |
 | `src/mcp.ts` | The MCP protocol: tools, JSON-RPC messages and replies. |
+| `src/update.ts` | The shipped version (tested against `orca-plugin.json`), SemVer order and the click-only check of the latest GitHub release. |
 | `src/server.ts` | The loopback HTTP server, with its Origin and Host checks. |
 | `src/git.ts` | Read-only `git`: commits and changed files since a time, and which repository a path or span belongs to. |
 | `src/node.d.ts` | Types for the few Node built-ins the worker uses. |

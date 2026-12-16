@@ -2,6 +2,13 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-16
+
+### Added
+
+- The Guide now shows your installed version. Click **Check for updates** to compare it with the latest stable release and open the release notes or Orca’s plugin catalog if there’s an update.
+- The check makes one anonymous request to GitHub only when you ask. No background checks, automatic installs or new permissions.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

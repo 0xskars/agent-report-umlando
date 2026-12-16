@@ -7,6 +7,7 @@ import { LIVE_KEY, parseLives } from './capture'
 import { dayKey, dayOf, newEntry, parseEntries, PROJECTS_KEY, type Entry } from './model'
 import { ORGANIZE_MS, type Preview } from './organize'
 import { logFile, parsePending, parseSummary, PENDING_KEY, PENDING_MS, SUMMARY_DIR, summaryFile, summaryKey, summaryName } from './summary'
+import { VERSION } from './update'
 import * as workerModule from './worker'
 
 let worker: TestWorker | undefined
@@ -732,4 +733,38 @@ test('the Guide opens once, on a fresh install only; an upgrade just sets the fl
   await call(await endpoint(upgraded), 'report', { title: 'Logged before the Guide existed' })
   assert.deepEqual(await upgraded.request('guide.firstRun'), { show: false })
   assert.equal(upgraded.host.data().storage[workerModule.GUIDE_SEEN_KEY], true)
+})
+
+test('Check for updates reads GitHub only when asked, once for overlapping clicks, and MCP clients see the same version', async () => {
+  const real = workerModule.options.fetch
+  const asked: string[] = []
+  let answer!: (response: Response) => void
+  workerModule.options.fetch = (url) => {
+    asked.push(url)
+    return new Promise<Response>((ok) => (answer = ok))
+  }
+  try {
+    const w = await mount()
+    assert.deepEqual(asked, [], 'nothing is read on start')
+    const clicks = [w.request('version.check'), w.request('version.check', undefined, { panel: 'journal' })]
+    await until(async () => asked.length === 1, 'the check started')
+    answer(new Response(JSON.stringify({ tag_name: 'v99.0.0', draft: false, prerelease: false }), { status: 200 }))
+    const results = await Promise.all(clicks)
+    assert.deepEqual(results, [{ state: 'newer', current: VERSION, latest: '99.0.0' }, { state: 'newer', current: VERSION, latest: '99.0.0' }])
+    assert.equal(asked.length, 1, 'overlapping clicks share one request')
+
+    const again = w.request('version.check')
+    await until(async () => asked.length === 2, 'a later click checks again')
+    answer(new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '2000000000' } }))
+    assert.deepEqual(await again, { state: 'failed', current: VERSION, reason: 'rate-limited', retryAt: 2_000_000_000_000 })
+
+    const init = (await (await fetch(await endpoint(w), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
+    })).json()) as { result: { serverInfo: { version: string } } }
+    assert.equal(init.result.serverInfo.version, VERSION)
+  } finally {
+    workerModule.options.fetch = real
+  }
 })

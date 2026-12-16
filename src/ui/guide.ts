@@ -1,4 +1,6 @@
 // The Guide page: how Umlando works, in short sections, and instructions to hand an agent.
+import { CATALOG_URL, releaseUrl, VERSION, type Check } from '../update'
+import { timeOf } from './calendar'
 import { esc } from './html'
 import { inline } from './markdown'
 import { AUTO_ICON, copyButtonHtml, DOTS_ICON, EXPAND_ICON, LIGHT_ICON, MCP_URL, PREV_ICON, serverHtml, urlRowHtml, type Copied, type Mode, type ServerInfo } from './view'
@@ -141,6 +143,63 @@ export const guideNavHtml = (mode: Mode): string =>
     ? `<button class="back" type="button" data-action="back" title="Back (Esc)">${PREV_ICON}Back</button>`
     : `<button class="icon-btn guide-close" type="button" data-action="guide" aria-label="Close the Guide" title="Close (Esc)">${CLOSE_ICON}</button>`
 
-/** `server`: the MCP server's state from storage; `copied`: Copy feedback. */
-export const guideHtml = (server: ServerInfo | null, copied: GuideCopied): string =>
-  `<h1 class="guide-title">Guide</h1>\n<div class="guide">${GUIDE_SECTIONS.map((s) => sectionHtml(s, server, copied)).join('')}</div>`
+/** The update check as the Guide shows it: the last answer, and whether one is under way. */
+export type UpdateView = { check: Check | null; checking: boolean }
+export const NO_CHECK: UpdateView = { check: null, checking: false }
+
+/** Why a check failed, and when to try again. */
+function failureText(check: Extract<Check, { state: 'failed' }>): string {
+  switch (check.reason) {
+    case 'offline':
+      return 'Couldn’t reach GitHub. Check your connection, then try again.'
+    case 'timeout':
+      return 'GitHub didn’t answer in time. Try again.'
+    case 'rate-limited':
+      return `GitHub’s limit for checks from this network is reached. Try again ${check.retryAt ? `after ${timeOf(check.retryAt)}` : 'later'}.`
+    case 'no-release':
+      return 'GitHub lists no stable release of Umlando yet.'
+    case 'unreadable':
+      return 'GitHub’s answer couldn’t be read. Try again later.'
+    case 'unavailable':
+      return 'GitHub couldn’t be checked right now. Try again later.'
+  }
+}
+
+const EXTERNAL_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>'
+const urlButton = (label: string, url: string, accent: boolean, describedBy = ''): string =>
+  `<button class="btn version-link${accent ? ' is-accent' : ''}" type="button" data-action="open-url" data-href="${esc(url)}" title="${esc(url)}"${describedBy ? ` aria-describedby="${describedBy}"` : ''}>${esc(label)}${EXTERNAL_ICON}</button>`
+
+/** The Guide's last row: the shipped version, and Check for updates, which reads GitHub only when clicked. */
+export function versionHtml({ check, checking }: UpdateView): string {
+  const label = checking ? 'Checking…' : !check ? 'Check for updates' : check.state === 'failed' ? 'Try again' : 'Check again'
+  const button = `<button class="version-check" type="button" data-action="check-update"${checking ? ' aria-disabled="true" aria-busy="true"' : ''}>${label}</button>`
+  const row = `<div class="version-row"><span class="version-name">Umlando <code>v${esc(VERSION)}</code></span>${button}</div>`
+  let state = ''
+  let status = ''
+  let more = ''
+  if (checking) {
+    state = 'checking'
+    status = 'Checking GitHub for the latest release…'
+  } else if (check?.state === 'failed') {
+    state = 'failed'
+    status = failureText(check)
+  } else if (check?.state === 'current') {
+    state = 'current'
+    status = `Up to date: v${esc(check.latest)} is the latest release.`
+  } else if (check?.state === 'ahead') {
+    state = 'ahead'
+    status = `This build is newer than the latest release, v${esc(check.latest)}.`
+    more = '<p class="version-note">A development or unreleased build; nothing to update.</p>'
+  } else if (check?.state === 'newer') {
+    state = 'newer'
+    status = `Update available: v${esc(check.latest)}.`
+    more =
+      `<div class="version-actions">${urlButton('Get update', CATALOG_URL, true, 'version-how')}${urlButton('Release notes', releaseUrl(check.latest), false)}</div>` +
+      '<p class="version-note" id="version-how">Opens Orca’s plugin catalog; <strong>Open in Orca</strong> there leads to Settings → Plugins, where Orca updates Umlando. The catalog can list a release later than GitHub. A development load, folder install or pinned commit: update that copy yourself.</p>'
+  }
+  return `<section class="guide-version" aria-label="Version">${row}<p class="version-status${state ? ` is-${state}` : ''}" role="status">${status}</p>${more}</section>`
+}
+
+/** `server`: the MCP server's state from storage; `copied`: Copy feedback; `update`: the update check. */
+export const guideHtml = (server: ServerInfo | null, copied: GuideCopied, update: UpdateView): string =>
+  `<h1 class="guide-title">Guide</h1>\n<div class="guide">${GUIDE_SECTIONS.map((s) => sectionHtml(s, server, copied)).join('')}${versionHtml(update)}</div>`

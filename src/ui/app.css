@@ -2004,6 +2004,130 @@ html.dark[data-appearance='auto'] .menu-list {
   font: 11px/1 var(--mono);
 }
 
+/* The Guide's last row: the version, and Check for updates with what it found. */
+.guide-version {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.version-name {
+  min-width: 0;
+}
+
+.version-check {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.version-check:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.version-check[aria-busy='true'] {
+  background: none;
+  color: var(--text-3);
+  cursor: progress;
+}
+
+.version-status {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.version-status:not(:empty) {
+  margin-top: 6px;
+}
+
+.version-status:not(:empty)::before {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-3);
+  content: '';
+  transform: translateY(-1px);
+}
+
+.version-status.is-checking::before {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  background: none;
+  transform: none;
+}
+
+.version-status.is-current::before {
+  background: var(--green);
+}
+
+.version-status.is-newer {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.version-status.is-newer::before {
+  background: var(--accent);
+}
+
+.version-status.is-failed {
+  color: var(--danger);
+}
+
+.version-status.is-failed::before {
+  background: var(--danger);
+}
+
+.version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.version-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+.version-link svg {
+  width: 12px;
+  height: 12px;
+}
+
+.version-note {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 /* Details */
 
 .d-nav {
@@ -3313,7 +3437,8 @@ button.clock-h:hover {
     transition: background-color 100ms ease-out;
   }
 
-  .asking::before {
+  .asking::before,
+  .version-status.is-checking::before {
     animation: turn 0.9s linear infinite;
   }
 
