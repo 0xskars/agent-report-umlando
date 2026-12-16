@@ -47,6 +47,7 @@ import {
   type Entry
 } from './model'
 import { PORT, serve } from './server'
+import { checkLatest, VERSION, type Check, type Fetcher } from './update'
 import {
   addDays,
   AUTO_AGENT,
@@ -72,7 +73,6 @@ import {
   type TargetSession
 } from './summary'
 
-export const VERSION = '0.2.0'
 export const STATUS_ITEM = 'today'
 
 /** The large view's tab: an empty file the journal editor opens by name, kept out of git. */
@@ -96,8 +96,14 @@ const isResumable = (agent: string | null): agent is ResumeAgent => !!agent && R
 const PLACES_TTL_MS = 5000
 const STATUS_REFRESH_MS = 10 * 60_000
 
-/** Test seams: the port the MCP server takes (tests pass 0 for a free one), how often an asked summary is looked for, and how long a launched session may stay done, or a new terminal unlisted, before its ask is dropped. */
-export const options = { port: PORT, pollMs: 3000, graceMs: 10_000, organizeMs: ORGANIZE_MS }
+/** Test seams: the port the MCP server takes (tests pass 0 for a free one), how often an asked summary is looked for, how long a launched session may stay done, or a new terminal unlisted, before its ask is dropped, and the update check's fetch. */
+export const options: { port: number; pollMs: number; graceMs: number; organizeMs: number; fetch: Fetcher } = {
+  port: PORT,
+  pollMs: 3000,
+  graceMs: 10_000,
+  organizeMs: ORGANIZE_MS,
+  fetch: (url, init) => fetch(url, init)
+}
 
 let stopAll: (() => Promise<void>) | undefined
 
@@ -804,6 +810,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('server.info', async () => {
     await listening
     return server
+  })
+
+  // Only on a click in the Guide: one read of the latest GitHub release, shared by clicks and panels that overlap.
+  let checking: Promise<Check> | null = null
+  orca.panels.handle('version.check', () => {
+    checking ??= checkLatest(options.fetch).finally(() => {
+      checking = null
+    })
+    return checking
   })
 
   // Asked once by the panel: a fresh install (nothing logged yet) gets the Guide; an upgrade only gets the flag.

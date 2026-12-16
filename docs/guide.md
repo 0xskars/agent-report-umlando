@@ -149,6 +149,17 @@ While it waits, the card says **Asking claude…** (or whichever agent got it); 
 | **Record sessions automatically** (`capture.auto`) | on | Off keeps only what agents report. |
 | **Summary agent** (`summary.agent`) | `auto` | The agent a new session starts with when Summarize finds no idle agent in the focused workspace. `auto` takes the agent of your newest logged entry, else `claude`; or pick one of `claude`, `codex`, `omp`, `opencode`, `pi`, `gemini`, `copilot`, `amp`, `cursor`, `droid`. |
 
+## Version and updates
+
+The Guide (**?**) ends with Umlando's version, the one its manifest ships. **Check for updates** asks GitHub for this repository's latest stable release, only when you click it; drafts and prereleases do not count. It says whether you are up to date, an update is available, or this build is newer than the latest release (a development or unreleased build). If GitHub cannot be reached, answers slowly (8 seconds), has reached its rate limit for your network or answers with something unreadable, it says so, with **Try again**.
+
+When an update is available:
+
+- **Get update** opens [Umlando in Orca's plugin catalog](https://orca.dev/plugins/0xskars/agent-report-umlando). Its **Open in Orca** button takes you to Umlando in Orca's **Settings → Plugins**, where Orca updates it and asks again only if the update wants new access. Umlando never installs or changes anything itself.
+- **Release notes** opens the release on GitHub.
+
+The catalog picks up a new release after GitHub, so for a while the check can name a version Orca does not offer yet. A development load, a folder install or a commit pin does not follow the catalog: update that copy yourself.
+
 ## Requests
 
 Umlando's panels talk to its worker through these requests (`orca.plugin.request`). For a development load (key `local.umlando`), scripts can call them too:
@@ -168,6 +179,7 @@ orca plugin dev request $K summary.ask --data '{"scope":"week","day":"2026-12-01
 | Organization | `organize.preview` (`entries`: `day` and `id` pairs), `organize.ask` (`token`, `agent`), `organize.result`, `organize.apply`, `organize.cancel` (each with the preview's `token`) |
 | Views | `journal.open` (the large view, in the focused workspace) |
 | Server | `server.info` (port, URL, whether it listens) |
+| Version | `version.check` (reads the latest stable GitHub release once; overlapping calls share it): `state` `current`, `newer` or `ahead` with `current` and `latest`, or `failed` with `reason` (`offline`, `timeout`, `rate-limited`, `no-release`, `unreadable`, `unavailable`) and `retryAt` |
 
 Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what to fix.
 
@@ -175,6 +187,6 @@ Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what t
 
 - Entries and summaries live in Umlando's own storage in Orca, on your machine.
 - The MCP server listens on `127.0.0.1:41917` only, and refuses requests from browsers (an `Origin` header) or with a non-loopback `Host`.
-- Umlando makes no outbound network requests. It reads `git` in workspaces, nested repositories and a report's `cwd`. Grouping preferences live in the plugin's local view state.
+- Umlando makes one outbound network request, and only when you click **Check for updates** in the Guide: an anonymous HTTPS `GET` of `https://api.github.com/repos/0xskars/agent-report-umlando/releases/latest`, with no token, cookies or data about you or your work, cut off after 8 seconds. Nothing is checked in the background. It reads `git` in workspaces, nested repositories and a report's `cwd`. Grouping preferences live in the plugin's local view state.
 - **Organize with AI** writes the previewed metadata and instructions to a unique `.umlando/summaries/organize-….json.log.md` only on Send. The agent writes its proposed `.json` beside it. Umlando removes both on receipt, cancellation, timeout or normal worker shutdown. Files written late or left by a crash may remain. No report bodies, directory paths, session IDs, commit messages, conversations, diffs or file contents are added to this list. Titles, branches and filenames can still be sensitive. The selected agent may share them with its model provider.
 - From agents' tool calls it keeps file paths only, never file contents or command text.

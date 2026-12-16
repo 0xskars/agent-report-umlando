@@ -24,8 +24,9 @@ import {
   type SummaryTarget,
   type SummaryTargets
 } from '../summary'
+import { parseCheck } from '../update'
 import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
-import { AGENT_BRIEF, guideHtml, guideNavHtml } from './guide'
+import { AGENT_BRIEF, guideHtml, guideNavHtml, NO_CHECK, type UpdateView } from './guide'
 import { esc } from './html'
 import { morphTo, repaint } from './paint'
 import {
@@ -202,6 +203,8 @@ export function startApp(mode: Mode): void {
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   /** Tab: the Guide shows in the right column instead of the picked entry. */
   let guideOpen = false
+  /** The Guide's update check: asked only on a click, one at a time. */
+  let updateCheck: UpdateView = NO_CHECK
 
   const view = (): View => (mode === 'panel' ? 'day' : ui.journal.view)
   const filterNow = (): Filter => (mode === 'panel' ? ui.filter : ui.journal.filter)
@@ -553,7 +556,35 @@ export function startApp(mode: Mode): void {
 
   function renderGuide(): void {
     paint(dNav, guideNavHtml(mode), true)
-    paint(dBody, guideHtml(server, { url: copiedFor('url'), brief: copiedFor('brief') }))
+    paint(dBody, guideHtml(server, { url: copiedFor('url'), brief: copiedFor('brief') }, updateCheck))
+  }
+
+  /** Check for updates: the worker reads GitHub once; clicks while it does are ignored, and the button keeps focus. */
+  function checkUpdate(): void {
+    if (updateCheck.checking) return
+    updateCheck = { check: null, checking: true }
+    renderGuide()
+    const row = dBody.querySelector('.guide-version')
+    row?.scrollIntoView({ block: 'nearest' })
+    void orca.plugin
+      .request('version.check')
+      .then(parseCheck, () => parseCheck(null))
+      .then((check) => {
+        updateCheck = { check, checking: false }
+        if (mode === 'panel' ? currentId() !== GUIDE_PAGE : !guideOpen) return
+        renderGuide()
+        if (row?.contains(document.activeElement)) row.scrollIntoView({ block: 'nearest' })
+      })
+  }
+
+  /** A fixed link of the Guide in the browser; where Orca cannot open one, the bar names it. */
+  function openUrl(url: string): void {
+    const shell = orca.shell
+    if (!shell) return showError(`Open ${url} in your browser.`)
+    shell.openExternal(url).then(
+      () => showError(null),
+      () => showError(`Couldn’t open ${url}. Open it in your browser.`)
+    )
   }
 
   /** The tab's picked entry when it is shown, else the newest shown. */
@@ -1093,6 +1124,12 @@ export function startApp(mode: Mode): void {
       case 'link':
         event.preventDefault()
         if (target.dataset.href) void orca.shell?.openExternal(target.dataset.href)
+        break
+      case 'check-update':
+        checkUpdate()
+        break
+      case 'open-url':
+        if (target.dataset.href) openUrl(target.dataset.href)
         break
       case 'entry-open':
         if (entry) run(orca.plugin.request('entry.open', { day: entry.day, id: entry.id }))

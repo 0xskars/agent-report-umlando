@@ -29,7 +29,7 @@
 - **Large view**: the day's rundown beside a slim day clock, Days (1, 2 or 3 days side by side, or the week) and Project, in a tab of their own. [Large view →](docs/guide.md#large-view)
 - **Summaries**: plain counts and active time always; **Summarize** asks the agent session you are in for a written one, and **▾** picks another session or starts a new one. [Summaries →](docs/guide.md#summaries)
 - **Open or resume**: jump to an entry's terminal, or resume its agent session. [Sidebar →](docs/guide.md#sidebar)
-- **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md. [Guide →](docs/guide.md)
+- **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md, and ends with the version and **Check for updates**, which asks GitHub only when you click it. [Guide →](docs/guide.md) · [Updates →](docs/guide.md#version-and-updates)
 
 ## Install
 
