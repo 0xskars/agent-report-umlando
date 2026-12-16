@@ -54,7 +54,7 @@ test('the version row: the shipped version and Check for updates, which keeps on
 
   const idle = view(null)
   assert.match(guideHtml(null, NONE, NO_CHECK), /<section class="guide-version" aria-label="Version">/)
-  assert.match(text(idle), new RegExp(`^Umlando v${VERSION.replace(/\./g, '\\.')} Check for updates$`))
+  assert.equal(text(idle), `Umlando v${VERSION} Check for updates`)
   assert.match(idle, /<button class="version-check" type="button" data-action="check-update">Check for updates<\/button>/)
   assert.match(idle, /<p class="version-status" role="status"><\/p>/, 'the live region is there before anything is said')
 
@@ -62,15 +62,16 @@ test('the version row: the shipped version and Check for updates, which keeps on
   assert.match(checking, /data-action="check-update" aria-disabled="true" aria-busy="true">Checking…</)
   assert.match(checking, /class="version-status is-checking" role="status">Checking GitHub/)
 
-  assert.match(text(view({ state: 'current', current: VERSION, latest: VERSION })), new RegExp(`Check again Up to date: v${VERSION.replace(/\./g, '\\.')} is the latest release\\.$`))
-  assert.ok(!view({ state: 'current', current: VERSION, latest: VERSION }).includes('open-url'), 'nothing to get when current')
+  const current = view({ state: 'current', current: VERSION, latest: VERSION })
+  assert.equal(text(current), `Umlando v${VERSION} Check again Up to date: v${VERSION} is the latest release.`)
+  assert.ok(!current.includes('open-url'), 'nothing to get when current')
   const ahead = view({ state: 'ahead', current: VERSION, latest: '0.0.1' })
   assert.match(text(ahead), /newer than the latest release, v0\.0\.1\. A development or unreleased build; nothing to update\.$/)
   assert.ok(!ahead.includes('open-url'))
 
   const newer = view({ state: 'newer', current: VERSION, latest: '9.1.0' })
   assert.match(newer, /class="version-status is-newer" role="status">Update available: v9\.1\.0\.</)
-  assert.match(newer, new RegExp(`data-action="open-url" data-href="${CATALOG_URL}" title="${CATALOG_URL}" aria-describedby="version-how">Get update`))
+  assert.ok(newer.includes(`data-action="open-url" data-href="${CATALOG_URL}" title="${CATALOG_URL}" aria-describedby="version-how">Get update`))
   assert.match(newer, /data-action="open-url" data-href="https:\/\/github\.com\/0xskars\/agent-report-umlando\/releases\/tag\/v9\.1\.0"[^>]*>Release notes/)
   assert.match(text(newer), /Opens Orca’s plugin catalog; Open in Orca there leads to Settings → Plugins, where Orca updates Umlando\. The catalog can list a release later than GitHub\. A development load, folder install or pinned commit: update that copy yourself\.$/)
   assert.ok(!/installed|upgraded|orca plugin/i.test(text(newer)), 'it claims nothing was installed and gives no command')
