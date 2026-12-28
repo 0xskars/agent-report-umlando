@@ -2,6 +2,13 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Busy days keep accepting reports and automatic entries past the old 256 KiB daily limit. Existing logs open without a migration.
+- If Orca refuses a write, the panel and status bar warn you. Refused reports return an error to the agent. No old work is discarded to make space.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added

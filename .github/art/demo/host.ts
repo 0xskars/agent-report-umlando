@@ -255,6 +255,7 @@ const settings: Record<string, unknown> = { 'capture.auto': true, 'summary.agent
 
 const requests: Record<string, unknown> = {
   'server.info': storage[SERVER_KEY],
+  'entries.days': storage[DAYS_KEY],
   'entries.update': { ok: true },
   'entries.remove': { ok: true },
   'summary.ask': { agent: 'claude', name: summaryName('day', today) },
@@ -277,6 +278,7 @@ Object.assign(globalThis, {
   orca: {
     storage: {
       get: async (key: string) => structuredClone(storage[key] ?? null),
+      keys: async () => Object.keys(storage),
       set: async (key: string, value: unknown) => void (storage[key] = value),
       onDidChange: () => quiet
     },
@@ -285,7 +287,7 @@ Object.assign(globalThis, {
       set: async (key: string, value: unknown) => void (settings[key] = value),
       onDidChange: () => quiet
     },
-    plugin: { request: async (name: string) => structuredClone(requests[name] ?? null) },
+    plugin: { on: () => quiet, request: async (name: string) => structuredClone(requests[name] ?? null) },
     shell: { openExternal: async () => undefined },
     document: { get: async () => '' }
   }

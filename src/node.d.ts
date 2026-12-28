@@ -48,6 +48,10 @@ declare module 'node:fs/promises' {
   export function unlink(path: string): Promise<void>
 }
 
+declare module 'node:zlib' {
+  export function gunzipSync(bytes: Uint8Array): { toString(): string }
+}
+
 declare module 'node:os' {
   export function tmpdir(): string
 }

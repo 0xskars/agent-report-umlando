@@ -31,6 +31,8 @@
 - **Open or resume**: jump to an entry's terminal, or resume its agent session. [Sidebar →](docs/guide.md#sidebar)
 - **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md, and ends with the version and **Check for updates**, which asks GitHub only when you click it. [Guide →](docs/guide.md) · [Updates →](docs/guide.md#version-and-updates)
 
+Busy days can span multiple storage values. Umlando never discards old work to make room. If Orca’s log storage fills, the panel and status bar warn you and agents receive an error. [Storage limits and recovery →](docs/guide.md#storage-limits)
+
 ## Install
 
 Get Agent Report Umlando from [Orca plugins](https://orca.dev/plugins/0xskars/agent-report-umlando), or run:

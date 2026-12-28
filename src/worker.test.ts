@@ -3,8 +3,10 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { gunzipSync } from 'node:zlib'
+import { entriesIn, partOf } from './store'
 import { LIVE_KEY, parseLives } from './capture'
-import { dayKey, dayOf, newEntry, parseEntries, PROJECTS_KEY, type Entry } from './model'
+import { dayKey, dayOf, newEntry, parseDays, parseEntries, PROJECTS_KEY, record, type Entry } from './model'
 import { ORGANIZE_MS, type Preview } from './organize'
 import { logFile, parsePending, parseSummary, PENDING_KEY, PENDING_MS, SUMMARY_DIR, summaryFile, summaryKey, summaryName } from './summary'
 import { VERSION } from './update'
@@ -66,7 +68,15 @@ async function call(url: string, name: string, args: unknown, headers: Record<st
   return { status: 200, text: body.result.content[0]!.text, isError: body.result.isError }
 }
 
-const today = (w: TestWorker): Entry[] => parseEntries(w.host.data().storage[dayKey(dayOf(Date.now()))])
+function stored(w: TestWorker, day: string): Entry[] {
+  const { storage } = w.host.data()
+  return entriesIn(Object.keys(storage).filter((key) => partOf(key)?.day === day).sort((a, b) => partOf(a)!.n - partOf(b)!.n).map((key) => {
+    const value = storage[key]
+    const raw = typeof value === 'string' ? JSON.parse(gunzipSync(Uint8Array.from(atob(value), (c) => c.charCodeAt(0))).toString()) : value
+    return { key, entries: parseEntries(raw) }
+  }))
+}
+const today = (w: TestWorker): Entry[] => stored(w, dayOf(Date.now()))
 
 const status = (state: 'working' | 'waiting' | 'done', extra: Record<string, unknown> = {}) => ({
   workspaceId: 'ws-web',
@@ -101,7 +111,7 @@ test('an agent working opens an entry, its report fills it in, and done closes i
   assert.equal(entry!.title, 'Fix login redirect loop')
   assert.equal(entry!.status, 'done')
   assert.equal(parseLives(w.host.data().storage[LIVE_KEY])[0]!.closedAt, entry!.endedAt)
-  assert.deepEqual(w.host.data().storage.days, { [dayOf(Date.now())]: 1 })
+  assert.deepEqual(parseDays(w.host.data().storage.days), { [dayOf(Date.now())]: 1 })
   assert.deepEqual(w.refusals, [])
 })
 
@@ -116,6 +126,93 @@ test('a report without a span becomes its own entry; a bad one comes back as a t
   const bad = await call(url, 'report', { kind: 'fix' })
   assert.equal(bad.isError, true)
   assert.match(bad.text ?? '', /title is required/)
+})
+
+test('simultaneous MCP calls cross a part boundary with maximum-size fields intact, and automatic logging continues', async () => {
+  const w = await mount()
+  const url = await endpoint(w)
+  const list = (prefix: string) => Array.from({ length: 20 }, (_, i) => `${prefix}${i}`.padEnd(300, 'x'))
+  const largest = { title: 'a'.repeat(200), body: '漢'.repeat(20000), labels: list('tag'), next: list('task'), links: list('https://example.com/') }
+  // Simultaneous batches cross the boundary without exhausting the OS loopback listen backlog.
+  for (let start = 0; start < 130; start += 10) {
+    const replies = await Promise.all(Array.from({ length: 10 }, (_, n) => {
+      const i = start + n
+      return call(url, 'report', i ? { title: `Report ${i}`, body: `Task ${i}`.padEnd(1800, 'x') } : largest)
+    }))
+    for (const reply of replies) assert.match(reply.text!, /^Logged /)
+  }
+  await w.emit('agent.status.changed', status('working'))
+  const rows = today(w)
+  assert.equal(rows.length, 131)
+  assert.equal(new Set(rows.map((e) => e.title)).size, 131)
+  const max = rows.find((e) => e.title === largest.title)!
+  assert.deepEqual({ title: max.title, body: max.body, labels: max.labels, next: max.next, links: max.links }, largest)
+  assert.equal(rows.filter((e) => e.source === 'auto').length, 1)
+  assert.deepEqual(await w.request('entries.days'), { [max.day]: 131 })
+})
+
+test('a stop between an automatic entry and its live pointer does not open the same span twice', async () => {
+  const w = await mount()
+  const change = status('working')
+  await w.emit('agent.status.changed', change)
+  const snapshot = w.host.data().storage as Record<string, JsonValue>
+  delete snapshot[LIVE_KEY]
+  await w.deactivate()
+  const restored = await mount({}, { storage: snapshot })
+  await restored.emit('agent.status.changed', change)
+  await restored.emit('agent.status.changed', status('done', { receivedAt: change.receivedAt + 1000 }))
+  assert.deepEqual(today(restored).map((e) => [e.title, e.activeMs, e.endedAt]), [['Fix login redirect', 1000, change.receivedAt + 1000]])
+})
+
+test('full byte or key budgets refuse reports and captures visibly without touching earlier entries', async () => {
+  for (const limit of ['bytes', 'keys']) {
+    const day = dayOf(Date.now())
+    const entry = newEntry('keep', Date.now(), { body: 'Preserve my notes' })
+    const data: Record<string, JsonValue> = { [dayKey(day)]: [entry], days: { [day]: 1, last: day } }
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2)).length
+    workerModule.options.port = 0
+    const host = mockHost({ results: {
+      'storage.get': ({ key }: { key: string }) => ({ value: data[key] ?? null }),
+      'storage.keys': () => ({ keys: Object.keys(data) }),
+      'storage.set': ({ key, value }: { key: string; value: JsonValue }) => {
+        if (!(key in data) && Object.keys(data).length >= 1024) throw new Error('storage exceeds the 1024-key limit')
+        if (bytes({ ...data, [key]: value }) > 5242880) throw new Error('storage exceeds 5242880 bytes')
+        data[key] = value
+        return { ok: true }
+      },
+      'workspace.list': { workspaces: [], truncated: false },
+      'agents.list': { agents: [] },
+      'statusBar.update': { ok: true }
+    } })
+    const w = worker = await mountWorker(workerModule, { host })
+    const url = await endpoint(w)
+    if (limit === 'keys') {
+      for (let i = Object.keys(data).length; i < 1024; i++) data[`other:${i}`] = 0
+    } else {
+      for (let i = 0; i < 20; i++) data[`other:${i}`] = 'x'.repeat(260000)
+      data.tail = ''
+      data.tail = 'x'.repeat(5242880 - bytes(data))
+    }
+    const reply = await call(url, 'report', { title: 'Does not fit' })
+    assert.equal(reply.isError, true)
+    assert.match(reply.text!, /Work log full/)
+    assert.match(String(await w.request('log.warning')), /Free space/)
+    await w.request('log.dismiss')
+    assert.equal(await w.request('log.warning'), '')
+    await w.emit('agent.status.changed', status('working'))
+    assert.match(String(w.posts.at(-1)?.payload), /Automatic entries/)
+    assert.match(String(await w.request('log.warning')), /Work log full/)
+    assert.ok(w.logs.some((line) => line.includes('Could not record an agent status')))
+    assert.equal(record(host.callsOf('statusBar.update').at(-1)).text, 'Work log full')
+    assert.deepEqual(data[dayKey(day)], [entry])
+    assert.deepEqual(await w.request('entries.days'), { [day]: 1 })
+    await w.deactivate()
+    worker = await mountWorker(workerModule, { host })
+    await endpoint(worker)
+    assert.match(String(await worker.request('log.warning')), /Work log full/)
+    await worker.deactivate()
+    worker = undefined
+  }
 })
 
 test('the server refuses browsers and unknown paths', async () => {
@@ -404,7 +501,7 @@ test('panels edit and remove entries, and are told what is wrong', async () => {
   await assert.rejects(w.request('entry.resume', { day, id: entry!.id }), /no session to resume/)
   assert.deepEqual(await w.request('entries.remove', { day, id: entry!.id }), { removed: 1 })
   assert.equal(today(w).length, 0)
-  assert.deepEqual(w.host.data().storage.days, {})
+  assert.deepEqual(parseDays(w.host.data().storage.days), {})
 })
 
 const git = (cwd: string, ...args: string[]): Promise<void> =>
@@ -509,7 +606,7 @@ test('a reused pane, duplicate and out-of-order statuses preserve both sessions 
   await emit('done', 'b', 6100)
   await emit('working', 'b', 6500, 'Upload')
   await emit('done', 'b', 7000)
-  const rows = parseEntries(w.host.data().storage[dayKey(dayOf(start))])
+  const rows = stored(w, dayOf(start))
   assert.deepEqual(rows.map((e) => [e.title, e.sessionId, e.activeMs, e.endedAt]), [
     ['Login', 'a', 1000, start + 1000], ['Dashboard', 'b', 2000, start + 6000], ['Upload', 'b', 500, start + 7000]
   ])
@@ -566,7 +663,7 @@ test('older live records still close after restart, without charging the quiet o
   const live = { day, paneKey: 'old', entryId: 'old', workingSince: start, lastAt: start + 2000 }
   const w = await mount({}, { storage: { [dayKey(day)]: [entry], [LIVE_KEY]: [live] } })
   await until(() => parseLives(w.host.data().storage[LIVE_KEY]).length === 0, 'quiet span closed')
-  const [closed] = parseEntries(w.host.data().storage[dayKey(day)])
+  const [closed] = stored(w, day)
   assert.deepEqual([closed!.activeMs, closed!.endedAt, closed!.status], [3000, start + 2000, null])
 })
 
@@ -581,7 +678,7 @@ test('an upgrade preserves unmarked edits on a live 0.1 capture through new stat
   await w.emit('agent.status.changed', status('working', { sessionId: 'old' }))
   await w.emit('agent.status.changed', status('done', { sessionId: 'old' }))
   await call(url, 'report', { title: 'Report after status', sessionId: 'old', cwd: WORKSPACE.path })
-  const rows = parseEntries(w.host.data().storage[dayKey(day)])
+  const rows = stored(w, day)
   assert.deepEqual(rows.map((e) => e.title), ['My edited title', 'Report before status', 'Report after status'])
   assert.deepEqual(rows[0]!.next, ['Keep this'])
   assert.equal(rows[0]!.source, 'auto')

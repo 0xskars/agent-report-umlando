@@ -2,7 +2,8 @@
 import { LIVE_KEY, parseLives, type Live } from '../capture'
 import { GROUPING_KEY } from '../grouping'
 import { Activities } from './activities'
-import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { partOf, readDay } from '../store'
 import {
   addDays,
   digest,
@@ -126,13 +127,20 @@ const narrowed = (f: Filter, scoped = false): boolean => Boolean((!scoped && f.p
 
 export function startApp(mode: Mode): void {
   const errorBar = element('#error')
+  const warningBar = element('#warning')
+  const showWarning = (text: unknown): void => {
+    warningBar.hidden = !text
+    element('#warning-text').textContent = typeof text === 'string' ? text : ''
+  }
+  orca.plugin.on('log.warning', showWarning)
+  element('#dismiss-warning').addEventListener('click', () => run(orca.plugin.request('log.dismiss')))
   const guideButton = element('#guide-btn')
   const themeHost = element('#theme-host')
   const detailsView = element('#details-view')
   const dNav = element('#d-nav')
   const dBody = element('#d-body')
   const activityTools = element('#activity-tools')
-  const activities = new Activities(render, fail)
+  const activities = new Activities(render, viewRefused)
   const panel =
     mode === 'panel'
       ? {
@@ -167,7 +175,7 @@ export function startApp(mode: Mode): void {
   const entriesOf = new Map<string, Entry[]>()
   const summaries = new Map<string, Summary | null>()
   /** Keys being read; a read is dropped when a newer one of its key started. */
-  const reads = new Map<string, number>()
+  const reads = new Map<string, symbol>()
   let lives: Live[] = []
   let pending: Pending[] = []
   let server: ServerInfo | null = null
@@ -271,11 +279,11 @@ export function startApp(mode: Mode): void {
   }
 
   /** The value of `key`, or STALE when a newer read of it started meanwhile. */
-  async function latest(key: string): Promise<unknown> {
-    const n = (reads.get(key) ?? 0) + 1
+  async function latest(key: string, read: () => Promise<unknown> = () => orca.storage.get(key)): Promise<unknown> {
+    const n = Symbol()
     reads.set(key, n)
     try {
-      const value = await orca.storage.get(key)
+      const value = await read()
       return reads.get(key) === n ? value : STALE
     } finally {
       if (reads.get(key) === n) reads.delete(key)
@@ -288,8 +296,8 @@ export function startApp(mode: Mode): void {
       entriesOf.set(d, [])
       return
     }
-    const value = await latest(dayKey(d))
-    if (value !== STALE) entriesOf.set(d, parseEntries(value))
+    const value = await latest(dayKey(d), () => readDay(orca.storage, d))
+    if (value !== STALE) entriesOf.set(d, value as Entry[])
   }
 
   async function loadSummary(key: string): Promise<void> {
@@ -315,6 +323,11 @@ export function startApp(mode: Mode): void {
 
   const refresh = (): void => void ensure().then(render, fail)
 
+  function viewRefused(error: unknown): void {
+    fail(error)
+    void orca.plugin.request('view.refused', messageOf(error)).catch(fail)
+  }
+
   function fail(error: unknown): void {
     showError(messageOf(error))
   }
@@ -330,7 +343,7 @@ export function startApp(mode: Mode): void {
       () => showError(null),
       (error: unknown) => {
         fail(error)
-        if (about) void loadDay(about).then(render)
+        if (about) void loadDays().then(() => loadDay(about)).then(render, fail)
       }
     )
   }
@@ -735,7 +748,7 @@ export function startApp(mode: Mode): void {
     ui = next
     applyAppearance()
     render()
-    void orca.storage.set(UI_KEY, ui).catch(fail)
+    void orca.storage.set(UI_KEY, ui).catch(viewRefused)
   }
 
   function setFilter(next: Filter): void {
@@ -1065,7 +1078,7 @@ export function startApp(mode: Mode): void {
       case 'show-day':
         if (target.dataset.day) {
           ui = { ...ui, journal: { ...ui.journal, view: 'day' } }
-          void orca.storage.set(UI_KEY, ui).catch(fail)
+          void orca.storage.set(UI_KEY, ui).catch(viewRefused)
           void setDay(target.dataset.day)
         }
         break
@@ -1269,7 +1282,7 @@ export function startApp(mode: Mode): void {
   // Loading
 
   async function loadDays(): Promise<void> {
-    const value = await latest(DAYS_KEY)
+    const value = await latest(DAYS_KEY, () => orca.plugin.request('entries.days'))
     if (value === STALE) return
     days = parseDays(value)
     // A day whose count moved is read again.
@@ -1315,7 +1328,8 @@ export function startApp(mode: Mode): void {
   orca.storage.onDidChange(({ key }) => {
     if (key === DAYS_KEY) after(loadDays())
     else if (key.startsWith('day:')) {
-      const d = key.slice(4)
+      const d = partOf(key)?.day
+      if (!d) return
       if (wantedDays().has(d) || findEntryIn(d)) after(loadDay(d))
       else entriesOf.delete(d)
     } else if (key === LIVE_KEY) after(loadLives())
@@ -1344,6 +1358,7 @@ export function startApp(mode: Mode): void {
   async function start(): Promise<void> {
     await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects(), loadGrouping()])
     server ??= parseServer(await orca.plugin.request('server.info').catch(() => null))
+    showWarning(await orca.plugin.request('log.warning'))
     await ensure()
     loaded = true
     render()

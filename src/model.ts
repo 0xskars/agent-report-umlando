@@ -50,7 +50,7 @@ export type Entry = {
 
 /** Entry count per day, for the calendar. */
 export const DAYS_KEY = 'days'
-/** Each day's entries live under their own key, so a day loads in one read. */
+/** The original day's array and the prefix of its numbered parts. */
 export const dayKey = (day: string): string => `day:${day}`
 /** Where the MCP server listens, or why it does not. */
 export const SERVER_KEY = 'server'

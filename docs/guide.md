@@ -89,7 +89,7 @@ Click an entry for its details: the body, the **Session** section, files, commit
 - **Open**: focus the entry's terminal if it is still open, else show its workspace.
 - **Resume**: start the entry's agent session again, when Orca knows it.
 
-The status bar shows today's count; a click toggles the sidebar.
+The status bar shows today's count or a [storage warning](#storage-limits); a click toggles the sidebar.
 
 Umlando stays light, even in Orca's dark theme. The sun beside **?** in the header (or in the large view's top bar) switches it to match Orca's theme; the moon makes it light again. The panel and the large view share the choice.
 
@@ -177,11 +177,17 @@ orca plugin dev request $K summary.ask --data '{"scope":"week","day":"2026-12-01
 | Sessions | `entry.open` (`day`, `id`), `entry.resume` (`day`, `id`) |
 | Summaries | `summary.targets` (where Summarize can run: the focused workspace's sessions, where the main click runs, agents to start), `summary.ask` (`scope`: `day`, `week` or `project`; `day`; `project?`; `target?`: `{"kind":"session","terminalId":"…"}` or `{"kind":"new","agent":"…"}`, else where the main click runs), `summary.cancel` (`scope`, `name`) |
 | Organization | `organize.preview` (`entries`: `day` and `id` pairs), `organize.ask` (`token`, `agent`), `organize.result`, `organize.apply`, `organize.cancel` (each with the preview's `token`) |
-| Views | `journal.open` (the large view, in the focused workspace) |
+| Views | `journal.open` (the large view, in the focused workspace), `entries.days` (counts for the calendar), `log.warning` (current warning), `log.dismiss` (acknowledge it), `view.refused` (notify the worker of a failed preference write) |
 | Server | `server.info` (port, URL, whether it listens) |
 | Version | `version.check` (reads the latest stable GitHub release once; overlapping calls share it): `state` `current`, `newer` or `ahead` with `current` and `latest`, or `failed` with `reason` (`offline`, `timeout`, `rate-limited`, `no-release`, `unreadable`, `unavailable`) and `retryAt` |
 
 Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what to fix.
+
+## Storage limits
+
+Orca gives the plugin 5 MiB in total and up to 1,024 keys, shared by reports, automatic entries, summaries and preferences. New entries are compressed in parts so a day can grow beyond the 256 KiB limit on one value. Older entries need no conversion. Version 0.2.1 cannot see the new parts: if you switch back, update again to see both versions’ entries together.
+
+**Work log full** means a write was refused. Umlando does not shorten or remove earlier entries to make space. The status bar and both views warn you, and agents get an error for reports that did not save. **Dismiss** acknowledges the warning, not the missing work. Save a copy of anything you want to keep before deleting entries yourself. At the key limit you need to empty a whole part or day. Retry refused reports after freeing space. Automatic events are not replayed; ask the agent to report any missing work.
 
 ## Privacy and data
 
