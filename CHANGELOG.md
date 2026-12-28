@@ -2,6 +2,15 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.2.2] - 2026-12-28
+
+### Fixed
+
+- Busy days keep accepting reports and automatic entries past the old 256 KiB daily limit. Existing logs open without a migration.
+- The panel, worklog tab and status bar warn you at 80% full. At the limit, new entries stop and agents hear which reports didn’t save. Edits and updates to running entries still save if they fit. Remove individual entries or use **⋯ → Choose days to delete** to review days or whole months. Logging resumes once there’s room, without a restart. Nothing is deleted automatically.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added

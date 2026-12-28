@@ -1,7 +1,7 @@
 // The shipped version and the update check: SemVer order and one read of this repository's latest stable GitHub release.
 
 /** This build's version; update.test.ts holds it to orca-plugin.json, so the Guide and the MCP server name what shipped. */
-export const VERSION = '0.2.1'
+export const VERSION = '0.2.2'
 
 export const REPO = '0xskars/agent-report-umlando'
 /** GitHub's public REST endpoint for the newest release that is neither a draft nor a prerelease. */

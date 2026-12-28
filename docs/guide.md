@@ -89,7 +89,7 @@ Click an entry for its details: the body, the **Session** section, files, commit
 - **Open**: focus the entry's terminal if it is still open, else show its workspace.
 - **Resume**: start the entry's agent session again, when Orca knows it.
 
-The status bar shows today's count; a click toggles the sidebar.
+The status bar shows today's count or a [storage warning](#storage-limits); a click toggles the sidebar.
 
 Umlando stays light, even in Orca's dark theme. The sun beside **?** in the header (or in the large view's top bar) switches it to match Orca's theme; the moon makes it light again. The panel and the large view share the choice.
 
@@ -177,11 +177,27 @@ orca plugin dev request $K summary.ask --data '{"scope":"week","day":"2026-12-01
 | Sessions | `entry.open` (`day`, `id`), `entry.resume` (`day`, `id`) |
 | Summaries | `summary.targets` (where Summarize can run: the focused workspace's sessions, where the main click runs, agents to start), `summary.ask` (`scope`: `day`, `week` or `project`; `day`; `project?`; `target?`: `{"kind":"session","terminalId":"…"}` or `{"kind":"new","agent":"…"}`, else where the main click runs), `summary.cancel` (`scope`, `name`) |
 | Organization | `organize.preview` (`entries`: `day` and `id` pairs), `organize.ask` (`token`, `agent`), `organize.result`, `organize.apply`, `organize.cancel` (each with the preview's `token`) |
-| Views | `journal.open` (the large view, in the focused workspace) |
+| Views | `journal.open` (the large view, in the focused workspace), `entries.days` (counts for the calendar), `log.warning` (current warning), `log.dismiss` (acknowledge it), `view.refused` (notify the worker of a failed preference write) |
 | Server | `server.info` (port, URL, whether it listens) |
 | Version | `version.check` (reads the latest stable GitHub release once; overlapping calls share it): `state` `current`, `newer` or `ahead` with `current` and `latest`, or `failed` with `reason` (`offline`, `timeout`, `rate-limited`, `no-release`, `unreadable`, `unavailable`) and `retryAt` |
 
 Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what to fix.
+
+## Storage limits
+
+Orca gives the plugin 5 MiB in total and up to 1,024 keys, shared by reports, automatic entries, summaries and preferences. New entries are compressed in parts so a day can grow beyond the 256 KiB limit on one value. Older entries need no conversion. Version 0.2.1 cannot see the new parts: if you switch back, update again to see both versions’ entries together.
+
+At **80%** of either limit the panel, worklog tab and status bar show how full the log is. Logging continues. **Dismiss** hides the early warning, not the full one. When the log fills, new entries stop saving. Edits and updates to running entries still save if they fit. Agents get an error for reports that did not save. Umlando never shortens or deletes old work to make room.
+
+You can delete individual entries from their menus, even if all the work is from today. To remove older days together:
+
+1. Open **⋯ → Choose days to delete** beside the time filter, or use the warning. The oldest days come first. Today is never offered, and nothing is selected for you.
+2. Save anything you need first. To keep a written summary, open that day and use **Copy** beside **More**. This copies the summary, not the entries.
+3. Select individual days or tick a month to select all its listed days. You can still uncheck any day you want to keep. When the log is full, the list and **Review** tell you whether your selection will restart logging. You can still delete fewer days. Confirm only if you’re sure: this deletes their entries, daily summaries and related grouping choices and can’t be undone. Weekly and project summaries stay. An interrupted deletion finishes on the next start.
+
+After a refusal, logging resumes without a restart once there’s room for a full-size entry: at least 257 KiB free and a slot for one more stored value. This avoids alternating between accepting small reports and refusing larger ones. Retry refused reports. Automatic events aren’t replayed; ask the agent to report any missing work.
+
+If a stored entry or part cannot be read, the warning names the day. Umlando shows the rest and leaves unreadable data in place unless you confirm deletion of that day. The count then covers only readable entries, but the space includes unreadable data too. When another unreadable day might own some grouping choices, Umlando keeps those choices until it can tell which entries remain.
 
 ## Privacy and data
 

@@ -2,7 +2,8 @@
 import { LIVE_KEY, parseLives, type Live } from '../capture'
 import { GROUPING_KEY } from '../grouping'
 import { Activities } from './activities'
-import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseEntries, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { dayKey, dayOf, DAYS_KEY, isKind, isStatus, matches, NO_FILTER, parseDays, parseProjects, PROJECTS_KEY, record, SERVER_KEY, type Entry, type Filter, type Kind, type Status } from '../model'
+import { partOf, readDay } from '../store'
 import {
   addDays,
   digest,
@@ -28,6 +29,7 @@ import { parseCheck } from '../update'
 import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
 import { AGENT_BRIEF, guideHtml, guideNavHtml, NO_CHECK, type UpdateView } from './guide'
 import { esc } from './html'
+import { dayChooser } from './space'
 import { morphTo, repaint } from './paint'
 import {
   askHtml,
@@ -78,7 +80,8 @@ const UI_KEY = 'ui'
 function parseServer(value: unknown): ServerInfo | null {
   const r = record(value)
   if (typeof r.listening !== 'boolean') return null
-  return { url: typeof r.url === 'string' ? r.url : '', listening: r.listening, error: typeof r.error === 'string' ? r.error : null }
+  const url = typeof r.url === 'string' ? r.url : r.listening && typeof r.port === 'number' ? `http://127.0.0.1:${r.port}/mcp` : ''
+  return { url, listening: r.listening, error: typeof r.error === 'string' ? r.error : null }
 }
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -126,13 +129,30 @@ const narrowed = (f: Filter, scoped = false): boolean => Boolean((!scoped && f.p
 
 export function startApp(mode: Mode): void {
   const errorBar = element('#error')
+  const warningBar = element('#warning')
+  const warningText = element('#warning-text')
+  const dialog = element<HTMLDialogElement>('#space')
+  const choose = dayChooser(dialog)
+  const free = element('#free-space')
+  free.addEventListener('click', choose)
+  const showWarning = (value: unknown): void => {
+    const { text, kind } = record(value)
+    warningBar.hidden = !text
+    warningBar.classList.toggle('early', kind === 'early')
+    free.hidden = kind !== 'early' && kind !== 'full'
+    element('#dismiss-warning').hidden = kind === 'full'
+    warningText.textContent = typeof text === 'string' ? text : ''
+    if (text && errorBar.textContent === text) showError(null)
+  }
+  orca.plugin.on('log.warning', showWarning)
+  element('#dismiss-warning').addEventListener('click', () => run(orca.plugin.request('log.dismiss')))
   const guideButton = element('#guide-btn')
   const themeHost = element('#theme-host')
   const detailsView = element('#details-view')
   const dNav = element('#d-nav')
   const dBody = element('#d-body')
   const activityTools = element('#activity-tools')
-  const activities = new Activities(render, fail)
+  const activities = new Activities(render, viewRefused)
   const panel =
     mode === 'panel'
       ? {
@@ -167,7 +187,7 @@ export function startApp(mode: Mode): void {
   const entriesOf = new Map<string, Entry[]>()
   const summaries = new Map<string, Summary | null>()
   /** Keys being read; a read is dropped when a newer one of its key started. */
-  const reads = new Map<string, number>()
+  const reads = new Map<string, symbol>()
   let lives: Live[] = []
   let pending: Pending[] = []
   let server: ServerInfo | null = null
@@ -271,25 +291,41 @@ export function startApp(mode: Mode): void {
   }
 
   /** The value of `key`, or STALE when a newer read of it started meanwhile. */
-  async function latest(key: string): Promise<unknown> {
-    const n = (reads.get(key) ?? 0) + 1
+  async function latest(key: string, read: () => Promise<unknown> = () => orca.storage.get(key)): Promise<unknown> {
+    const n = Symbol()
     reads.set(key, n)
     try {
-      const value = await orca.storage.get(key)
+      const value = await read()
       return reads.get(key) === n ? value : STALE
     } finally {
       if (reads.get(key) === n) reads.delete(key)
     }
   }
 
+  const removing = new Set<string>()
+  orca.plugin.on('log.removing', (dates) => {
+    if (!Array.isArray(dates)) return
+    for (const d of dates) if (typeof d === 'string') {
+      removing.add(d)
+      reads.delete(dayKey(d))
+      entriesOf.delete(d)
+    }
+    render()
+  })
+  orca.plugin.on('log.removed', () => {
+    removing.clear()
+    after(loadDays())
+  })
+
   async function loadDay(d: string): Promise<void> {
     // Days with nothing logged need no read.
-    if (!days[d]) {
+    if (!days[d] || removing.has(d)) {
+      reads.delete(dayKey(d))
       entriesOf.set(d, [])
       return
     }
-    const value = await latest(dayKey(d))
-    if (value !== STALE) entriesOf.set(d, parseEntries(value))
+    const value = await latest(dayKey(d), () => readDay(orca.storage, d, showError))
+    if (value !== STALE) entriesOf.set(d, value as Entry[])
   }
 
   async function loadSummary(key: string): Promise<void> {
@@ -315,13 +351,18 @@ export function startApp(mode: Mode): void {
 
   const refresh = (): void => void ensure().then(render, fail)
 
+  function viewRefused(error: unknown): void {
+    fail(error)
+    void orca.plugin.request('view.refused', messageOf(error)).catch(fail)
+  }
+
   function fail(error: unknown): void {
     showError(messageOf(error))
   }
 
   function showError(message: string | null): void {
     errorBar.textContent = message ?? ''
-    errorBar.hidden = message === null
+    errorBar.hidden = message === null || message === warningText.textContent
   }
 
   /** Shows a refusal and reloads the day it was about. */
@@ -330,7 +371,7 @@ export function startApp(mode: Mode): void {
       () => showError(null),
       (error: unknown) => {
         fail(error)
-        if (about) void loadDay(about).then(render)
+        if (about) void loadDays().then(() => loadDay(about)).then(render, fail)
       }
     )
   }
@@ -392,7 +433,11 @@ export function startApp(mode: Mode): void {
     const f = filterNow()
     if (name === 'f-project') return projectItems(projectNames(), f)
     if (name === 'f-time') return timeItems(f, day === today, minuteOfDay(now, today))
-    if (name === 'f-more') return moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
+    if (name === 'f-more') {
+      const more = moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
+      more.items.push({ value: 'space', label: 'Choose days to delete', divider: true })
+      return more
+    }
     if (name === 'summary') return targets ? summaryItems(targets) : { items: [], current: [] }
     if (name === 'organizer') return { items: SUMMARY_AGENTS.map((agent) => ({ value: agent, label: agent, group: 'New session' })), current: [] }
     const entry = findEntry(currentId())
@@ -735,7 +780,7 @@ export function startApp(mode: Mode): void {
     ui = next
     applyAppearance()
     render()
-    void orca.storage.set(UI_KEY, ui).catch(fail)
+    void orca.storage.set(UI_KEY, ui).catch(viewRefused)
   }
 
   function setFilter(next: Filter): void {
@@ -937,6 +982,11 @@ export function startApp(mode: Mode): void {
     }
     if (name.startsWith('f-')) {
       menu = null
+      if (name === 'f-more' && value === 'space') {
+        render()
+        void choose()
+        return
+      }
       pickFilter(name, value)
       focusTrigger(name)
       return
@@ -1065,7 +1115,7 @@ export function startApp(mode: Mode): void {
       case 'show-day':
         if (target.dataset.day) {
           ui = { ...ui, journal: { ...ui.journal, view: 'day' } }
-          void orca.storage.set(UI_KEY, ui).catch(fail)
+          void orca.storage.set(UI_KEY, ui).catch(viewRefused)
           void setDay(target.dataset.day)
         }
         break
@@ -1211,6 +1261,7 @@ export function startApp(mode: Mode): void {
   })
 
   document.addEventListener('keydown', (event) => {
+    if (dialog.open) return
     if (menu && menuKey(event)) return
     if (isTyping(event.target) || event.isComposing) return
     // Cmd+[ and Cmd+] (Ctrl elsewhere): back and forward in the sidebar.
@@ -1269,7 +1320,7 @@ export function startApp(mode: Mode): void {
   // Loading
 
   async function loadDays(): Promise<void> {
-    const value = await latest(DAYS_KEY)
+    const value = await latest(DAYS_KEY, () => orca.plugin.request('entries.days'))
     if (value === STALE) return
     days = parseDays(value)
     // A day whose count moved is read again.
@@ -1315,7 +1366,8 @@ export function startApp(mode: Mode): void {
   orca.storage.onDidChange(({ key }) => {
     if (key === DAYS_KEY) after(loadDays())
     else if (key.startsWith('day:')) {
-      const d = key.slice(4)
+      const d = partOf(key)?.day
+      if (!d) return
       if (wantedDays().has(d) || findEntryIn(d)) after(loadDay(d))
       else entriesOf.delete(d)
     } else if (key === LIVE_KEY) after(loadLives())
@@ -1344,6 +1396,7 @@ export function startApp(mode: Mode): void {
   async function start(): Promise<void> {
     await Promise.all([loadUi(), loadDays(), loadLives(), loadPending(), loadServer(), loadProjects(), loadGrouping()])
     server ??= parseServer(await orca.plugin.request('server.info').catch(() => null))
+    showWarning(await orca.plugin.request('log.warning'))
     await ensure()
     loaded = true
     render()

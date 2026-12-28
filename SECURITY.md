@@ -16,7 +16,7 @@ It asks Orca for:
 
 | Capability | Why |
 | --- | --- |
-| `storage:own` | Keep entries, summaries and view state in Umlando's own storage. |
+| `storage:own` | Keep entries, summaries and view state in Umlando's own storage. Remove older days you select and confirm in Umlando. |
 | `settings:own` | Read Umlando's own settings. |
 | `agent:read` | Hear agent status changes, to open and close entries, and list running agents. |
 | `workspace:read` | List workspaces: the project, branch and path for each entry, and the focused workspace. |
@@ -28,6 +28,10 @@ It asks Orca for:
 It also registers an `agent.tool.after` hook, which keeps only the paths of files an agent edits, and the `umlando` MCP server, which Orca hands to the agents it launches.
 
 `orca plugin inspect .` prints the same access as Orca describes it.
+
+## Work log storage
+
+New entries are compressed, not encrypted. There is no automatic eviction, external archive or MCP tool for deleting days. Only the Umlando panel or worklog tab can confirm a selection of older days. If interrupted, Umlando finishes a confirmed deletion on the next start. Deletion includes unreadable data on selected days. Grouping choices that might belong to another unreadable day are kept until Umlando can tell which entries remain. See [Storage limits](docs/guide.md#storage-limits).
 
 ## Activity grouping
 

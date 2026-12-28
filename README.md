@@ -31,6 +31,8 @@
 - **Open or resume**: jump to an entry's terminal, or resume its agent session. [Sidebar →](docs/guide.md#sidebar)
 - **Guide**: the **?** in the header explains it in short, with instructions to paste into your agent's AGENTS.md, and ends with the version and **Check for updates**, which asks GitHub only when you click it. [Guide →](docs/guide.md) · [Updates →](docs/guide.md#version-and-updates)
 
+Umlando warns you at 80% full. At the limit it stops saving new entries and tells agents when a report didn’t save. It never deletes older days for you. Remove individual entries or use **⋯ → Choose days to delete** to review older days or whole months. Logging resumes automatically once there’s enough room. [Storage limits and recovery →](docs/guide.md#storage-limits)
+
 ## Install
 
 Get Agent Report Umlando from [Orca plugins](https://orca.dev/plugins/0xskars/agent-report-umlando), or run:

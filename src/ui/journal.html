@@ -18,6 +18,12 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M6.3 6.3a1.75 1.75 0 0 1 3.4.6c0 1.15-1.7 1.5-1.7 2.6" /><path d="M8 11.5h.01" /></svg>
         </button>
       </header>
+      <div id="warning" class="error" role="alert" hidden>
+        <span id="warning-text"></span>
+        <button class="link" id="free-space" type="button">Choose days to delete</button>
+        <button class="link" id="dismiss-warning" type="button">Dismiss</button>
+      </div>
+      <dialog id="space" aria-labelledby="space-title"></dialog>
       <p id="error" class="error" role="alert" hidden></p>
       <div class="j-cols">
         <aside class="j-side" aria-label="Calendar and counts">
