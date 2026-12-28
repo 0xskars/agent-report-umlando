@@ -45,7 +45,14 @@ export class Usage {
 
   get bytes(): number { return this.history + this.shared + 2 }
   get used(): number { return percent(this.bytes, this.keysNow.size) }
-  get canResume(): boolean { return this.known && this.keysNow.size < KEY_LIMIT && this.bytes + RESUME_BYTES <= FILE_LIMIT }
+  get canResume(): boolean { return this.known && !this.shortfall(0, 0) }
+
+  /** Same threshold for the chooser's preview and the worker after the actual writes. */
+  shortfall(freedBytes: number, freedKeys: number): { bytes: number; keys: number } | null {
+    const bytes = this.bytes - freedBytes + RESUME_BYTES - FILE_LIMIT
+    const keys = this.keysNow.size - freedKeys + 1 - KEY_LIMIT
+    return bytes > 0 || keys > 0 ? { bytes: Math.max(0, bytes), keys: Math.max(0, keys) } : null
+  }
   get historicalBytes(): number | undefined { return this.known ? this.history : undefined }
   get(key: string) { return this.raw.get(key) }
   keys() { return this.raw.keys() }

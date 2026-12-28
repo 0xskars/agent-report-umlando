@@ -77,13 +77,14 @@ function prune(value: JsonValue, remove: (id: string) => boolean): JsonValue {
 
 export type Plan = {
   dates: string[]; count: number; bytes: number; damaged: boolean; ambiguous: boolean
-  index: Data; next: Data; keys: string[]; changes: Data
+  index: Data; next: Data; keys: string[]; changes: Data; freedKeys: number
 }
 
 /** Plan only shrinking updates to shared records. Drop unknown IDs only if no unreadable
  * day could still own them. Remember one damaged day to check after a repair. */
-export async function plan(store: Pick<Store, 'get'>, rows: Map<string, Day>, dates: string[], history?: number): Promise<Plan> {
-  const index = record(await store.get(DAYS_KEY)) as Data
+export async function plan(store: Pick<Store, 'get'>, rows: Map<string, Day>, dates: string[], history?: number, discovery?: JsonValue): Promise<Plan> {
+  const calendar = await store.get(DAYS_KEY)
+  const index = record(calendar) as Data
   const next = { ...index }
   const selected = new Set(dates)
   for (const day of selected) delete next[day]
@@ -111,13 +112,18 @@ export async function plan(store: Pick<Store, 'get'>, rows: Map<string, Day>, da
   }
   delete next.cold
   delete next.except
-  if (history !== undefined && typeof index.cold === 'number') {
-    next.cold = history - bytes
-    if (isDay(next.last)) next.except = ''
-  }
+  const remainingHistory = history === undefined ? undefined : history - bytes
   const changes: Data = {}
-  const server = record(await store.get(SERVER_KEY))
+  const saved = await store.get(SERVER_KEY)
+  const server = record(saved)
   if (server.failure === 2) changes[SERVER_KEY] = { ...server as Data, failure: 0 }
+  // A quota refusal may have prevented publishing the server in the first place.
+  // The worker recreates it after erasing the days, using one of the freed slots.
+  let freedKeys = keys.length
+  if (!saved && discovery) {
+    freedKeys--
+    bytes -= fieldBytes(SERVER_KEY, discovery)
+  }
   for (const key of [PENDING_KEY, LIVE_KEY, GROUPING_KEY]) {
     const value = await store.get(key)
     if (!value) continue
@@ -140,8 +146,22 @@ export async function plan(store: Pick<Store, 'get'>, rows: Map<string, Day>, da
       bytes += delta
     }
   }
-  bytes += fieldBytes(DAYS_KEY, index) - fieldBytes(DAYS_KEY, next)
-  return { dates, count, bytes, damaged, ambiguous: !!next.check, index, next, keys, changes }
+  if (calendar == null) freedKeys--
+  else bytes += fieldBytes(DAYS_KEY, calendar)
+  // A full legacy calendar may not yet have had room for its checkpoint.
+  // Include the checkpoint in the preview only if the deletion pays for it.
+  if (remainingHistory !== undefined) {
+    next.cold = remainingHistory
+    if (isDay(next.last)) next.except = ''
+  }
+  let cost = fieldBytes(DAYS_KEY, next)
+  if (remainingHistory !== undefined && cost > bytes) {
+    delete next.cold
+    delete next.except
+    cost = fieldBytes(DAYS_KEY, next)
+  }
+  bytes -= cost
+  return { dates, count, bytes, damaged, ambiguous: !!next.check, index, next, keys, changes, freedKeys }
 }
 
 /** The calendar is already present even at the key limit. Replace each count with its

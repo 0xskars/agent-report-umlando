@@ -308,6 +308,7 @@ test('only the reviewing view can erase its selected older days once; reports qu
   assert.match((await call(url, 'log.delete', { ticket })).text!, /Unknown tool/)
   const initial = record(await w.request('log.review', { ticket, dates: [day] }, panel))
   assert.equal(initial.damaged, true)
+  assert.equal(initial.needed, undefined, 'no recovery message when logging is active')
   const review = String(record(await w.request('log.review', { ticket, dates: [day] }, panel)).review)
   await assert.rejects(w.request('log.delete', { ticket, review: String(initial.review) }, panel), /Review the selected days/)
   assert.deepEqual(w.host.data().storage[key], [row])

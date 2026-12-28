@@ -3,6 +3,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { dayKey, dayOf, newEntry, record } from './model'
 import { readDay } from './store'
 import { fieldBytes } from './usage'
+import { confirmHtml, type Review } from './ui/space'
 import * as plugin from './worker'
 
 const day = dayOf(Date.now())
@@ -13,12 +14,12 @@ const row = (id: string, length = 0) => newEntry(id, Date.now(), { title: id, bo
 let worker: TestWorker | undefined
 afterEach(() => worker?.deactivate())
 
-/** No incompressible fixture in the repo. The body needs to exceed the last 2,602 bytes. */
-function largeBody(): string {
+/** Deterministic high-entropy text, without committing a large fixture. */
+function noise(length: number): string {
   let seed = 45
-  return Array.from({ length: 19000 }, () => {
+  return Array.from({ length }, () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return String.fromCharCode(33 + (seed >>> 26))
+    return String.fromCharCode(48 + (seed >>> 26))
   }).join('')
 }
 
@@ -65,12 +66,69 @@ async function start(data: Record<string, JsonValue>) {
   } })
   const w = worker = await mountWorker(plugin, { host })
   const { url } = await w.request('server.info') as { url: string }
-  const report = async (body = '') => {
-    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'report', arguments: { title: 'New work', body } } }) })
+  const report = async (body = '', meta = {}) => {
+    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'report', arguments: { title: 'New work', body }, _meta: meta } }) })
     return (await response.json() as { result: { content: { text: string }[] } }).result.content[0]!.text
   }
   return { w, report, warning: async () => record(await w.request('log.warning')) }
 }
+
+async function choose(w: TestWorker, dates: string[]) {
+  await w.request('log.space', 'selection')
+  const ticket = String(record(w.posts.filter((p) => p.event === 'log.ticket').at(-1)!.payload).ticket)
+  const result = await w.request('log.review', { ticket, dates }) as Review & { review: string }
+  return {
+    result, confirmation: confirmHtml(dates, result),
+    remove: () => w.request('log.delete', { ticket, review: result.review })
+  }
+}
+
+test('byte preview permits partial cleanup and only promises recovery when a full-size report fits', async () => {
+  const dates = ['2020-01-01', '2020-01-02', '2020-01-03']
+  const data: Record<string, JsonValue> = {
+    server: { port: 41917, listening: true, failure: 1 },
+    days: Object.fromEntries(dates.map((d) => [d, 6]))
+  }
+  for (const d of dates) data[dayKey(d)] = Array.from({ length: 6 }, (_, i) =>
+    newEntry(`${d}-${i}`, Date.parse(`${d}T12:00:00`), { body: 'a'.repeat(15000) }))
+  for (let i = 0; i < 19; i++) data[`filler:${i}`] = 'a'.repeat(250000)
+  data.tail = ''
+  data.tail = 'a'.repeat(limit - bytes(data) - 2000)
+  const { w, report } = await start(data)
+  const partial = await choose(w, dates.slice(0, 2))
+  assert.match(partial.confirmation, /Not enough to start saving again.*KiB more/)
+  await partial.remove()
+  assert.equal(partial.result.needed?.bytes, 257 * 1024 - (limit - bytes(data)))
+  assert.match(await report(), /not saved.*full/)
+  const enough = await choose(w, dates.slice(2))
+  assert.equal(enough.result.needed, null)
+  assert.match(enough.confirmation, /Enough to start saving again/)
+  await enough.remove()
+  // MCP metadata is stored too. One accepted report can actually fill almost a whole part.
+  assert.match(await report('', { 'ai.opencode/sessionID': noise(255000) }), /Logged/)
+  assert.ok(fieldBytes(`${key}:1`, data[`${key}:1`]) > 254 * 1024)
+})
+
+test('at the key limit the preview counts slots, including restoring a missing server record', async () => {
+  const dates = ['2020-01-01', '2020-01-02', '2020-01-03']
+  const data: Record<string, JsonValue> = { days: Object.fromEntries(dates.map((d) => [d, 1])) }
+  for (const d of dates) data[dayKey(d)] = [newEntry(d, Date.parse(`${d}T12:00:00`))]
+  for (let i = 4; i < 1024; i++) data[`filler:${i}`] = 0
+  const { w, report } = await start(data)
+  const partial = await choose(w, dates.slice(0, 1))
+  assert.deepEqual(partial.result.needed, { keys: 1, bytes: 0 })
+  assert.match(partial.confirmation, /Not enough to start saving again. Select another day/)
+  const before = bytes(data)
+  await partial.remove()
+  assert.equal(before - bytes(data), partial.result.bytes)
+  assert.match(await report(), /not saved.*full/)
+  const enough = await choose(w, dates.slice(1, 2))
+  assert.ok(enough.result.bytes < 1024)
+  assert.equal(enough.result.needed, null)
+  assert.match(enough.confirmation, /Enough to start saving again/)
+  await enough.remove()
+  assert.match(await report(), /Logged/)
+})
 
 test('a stale refusal does not lock an unmetered legacy log with room after restart', async () => {
   const data = { [key]: [row('old')], days: { [day]: 1 }, server: { port: 41917, listening: true, failure: 1 } }
@@ -83,7 +141,7 @@ test('a stale refusal does not lock an unmetered legacy log with room after rest
 test('a refused large report also stops small new reports until enough individual entries have been removed', async () => {
   const data = log(2602)
   const { w, report, warning } = await start(data)
-  assert.match(await report(largeBody()), /not saved.*full/)
+  assert.match(await report(noise(19000)), /not saved.*full/)
   assert.match(await report(), /not saved.*full/)
   assert.deepEqual(await w.request('log.space', 'today-only'), [])
   await w.request('entries.remove', { day, id: 'shrink' })
@@ -93,7 +151,7 @@ test('a refused large report also stops small new reports until enough individua
   await w.request('entries.remove', { day, id: 'last' })
   assert.equal((await warning()).kind, 'early')
   assert.equal(record(data.server).failure, 0)
-  assert.match(await report(largeBody()), /Logged/)
+  assert.match(await report(noise(19000)), /Logged/)
   await w.deactivate()
   assert.match(await (await start(data)).report(), /Logged/)
 })

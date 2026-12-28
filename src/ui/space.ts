@@ -2,7 +2,11 @@ import type { DayRow } from '../cleanup'
 import { record } from '../model'
 import { esc } from './html'
 
-export type Review = { count: number; bytes: number; damaged: boolean; ambiguous: boolean }
+export type Review = {
+  count: number; bytes: number; damaged: boolean; ambiguous: boolean
+  /** Absent when logging is active, null when the selection will resume it. */
+  needed?: { bytes: number; keys: number } | null
+}
 
 function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`
@@ -42,7 +46,12 @@ export function syncMonth(month: Pick<HTMLInputElement, 'checked' | 'indetermina
 }
 
 function total(days: number, review: Review): string {
-  return `${days} ${days === 1 ? 'day' : 'days'} · ${entries(review.count)}${review.damaged ? ' we can read' : ''} · Frees ${size(review.bytes)}`
+  const summary = `${days} ${days === 1 ? 'day' : 'days'} · ${entries(review.count)}${review.damaged ? ' we can read' : ''} · Frees ${size(review.bytes)}`
+  const { needed } = review
+  if (needed === undefined) return summary
+  if (!needed) return `${summary}. Enough to start saving again.`
+  const more = needed.bytes ? `Select at least ${Math.ceil(needed.bytes / 1024)} KiB more.` : 'Select another day.'
+  return `${summary}. Not enough to start saving again. ${more}`
 }
 
 export function confirmHtml(dates: string[], review: Review): string {

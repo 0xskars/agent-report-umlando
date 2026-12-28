@@ -193,7 +193,7 @@ You can delete individual entries from their menus, even if all the work is from
 
 1. Open **⋯ → Choose days to delete** beside the time filter, or use the warning. The oldest days come first. Today is never offered, and nothing is selected for you.
 2. Save anything you need first. To keep a written summary, open that day and use **Copy** beside **More**. This copies the summary, not the entries.
-3. Select individual days or tick a month to select all its listed days. You can still uncheck any day you want to keep. Check the space you’ll free. **Review** shows the days and entry count. Confirm only if you’re sure: this deletes their entries, daily summaries and related grouping choices and can’t be undone. Weekly and project summaries stay. An interrupted deletion finishes on the next start.
+3. Select individual days or tick a month to select all its listed days. You can still uncheck any day you want to keep. When the log is full, the list and **Review** tell you whether your selection will restart logging. You can still delete fewer days. Confirm only if you’re sure: this deletes their entries, daily summaries and related grouping choices and can’t be undone. Weekly and project summaries stay. An interrupted deletion finishes on the next start.
 
 After a refusal, logging resumes without a restart once there’s room for a full-size entry: at least 257 KiB free and a slot for one more stored value. This avoids alternating between accepting small reports and refusing larger ones. Retry refused reports. Automatic events aren’t replayed; ask the agent to report any missing work.
 

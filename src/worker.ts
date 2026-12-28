@@ -588,7 +588,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (asked.file) await unlink(logFile(asked.file)).catch(() => undefined)
   }
 
-  type Selection = { panel: PanelCaller; ticket: string; rows: Map<string, Day>; dates: string[]; expires: number; review?: string }
+  type Selection = { panel: PanelCaller; ticket: string; rows: Map<string, Day>; dates: string[]; expires: number; review?: string; enough?: boolean }
+  const reviewDays = async (rows: Map<string, Day>, dates: string[]) => {
+    // An upgrade may still be measuring legacy history when the chooser opens.
+    while (full && usage.historicalBytes === undefined) await usage.measureNext(log.days)
+    const result = await plan(orca.storage, rows, dates, usage.historicalBytes, discovery(0))
+    const needed = full ? usage.shortfall(result.bytes, result.freedKeys) : undefined
+    return { result, needed }
+  }
   const selections = new Map<string, Selection>()
   const selection = (panel: PanelCaller, ticket: unknown): Selection => {
     const current = selections.get(panel.id)
@@ -613,21 +620,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     const current = selection(panel, ticket)
     if (!Array.isArray(dates) || !dates.every(isDay)) throw invalid('Choose the days to delete.')
     unchanged(usage, current.rows, dates, dayOf(Date.now()))
-    const { count, bytes, damaged, ambiguous } = await plan(orca.storage, current.rows, dates, usage.historicalBytes)
+    const { result: { count, bytes, damaged, ambiguous }, needed } = await reviewDays(current.rows, dates)
     current.dates = dates
     current.review = randomUUID()
-    return { count, bytes, damaged, ambiguous, review: current.review }
+    current.enough = needed === null
+    return { count, bytes, damaged, ambiguous, ...(needed !== undefined && { needed }), review: current.review }
   }))
   orca.panels.handle('log.delete', (input, { panel }) => serial(async () => {
     const { ticket, review } = record(input)
-    const { rows, dates, review: approvedReview } = selection(panel, ticket)
+    const { rows, dates, review: approvedReview, enough } = selection(panel, ticket)
     if (!approvedReview || approvedReview !== review) throw invalid('Review the selected days again.')
     selections.delete(panel.id)
     unchanged(usage, rows, dates, dayOf(Date.now()))
     // The selection may have stayed open across a report. Never count its new IDs as orphans.
     const refresh = new Set([...usage.changed].filter(([day, v]) => isDay(day) && rows.get(day)?.revision !== v).map(([day]) => day))
     if (refresh.size) for (const [day, row] of await inventory(orca.storage, usage.changed, refresh)) rows.set(day, row)
-    const approved = await plan(orca.storage, rows, dates, usage.historicalBytes)
+    const { result: approved, needed } = await reviewDays(rows, dates)
+    if (enough && needed) throw invalid('Available space changed. Open the list again to check how much to delete.')
     const cancelled = (await loadPending()).filter((p) => p.scope === 'day' && dates.includes(p.name))
     selections.clear()
     orca.panels.post('log.removing', dates)
