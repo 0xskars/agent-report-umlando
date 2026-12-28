@@ -200,6 +200,12 @@ body:not(.is-ready) .journal {
   border-bottom: 1px solid var(--border);
   cursor: pointer;
 }
+.space-days .space-month {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  font-weight: 600;
+}
 .space-days label:hover { background: var(--hover); }
 .space-days label:has(:checked) { background: var(--accent-soft); }
 .space-days input { accent-color: var(--accent); }

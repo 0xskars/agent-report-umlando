@@ -7,6 +7,10 @@ import { partOf } from './store'
 
 const globals = new Set([DAYS_KEY, SERVER_KEY, LIVE_KEY, PROJECTS_KEY, PENDING_KEY, GROUPING_KEY, 'ui', 'guide.seen'])
 const encoder = new TextEncoder()
+const FILE_LIMIT = 5 * 1024 * 1024
+const KEY_LIMIT = 1024
+// Enough for one full-size part, its key and the calendar entry, even on a new day.
+const RESUME_BYTES = 256 * 1024 + 1024
 
 /** Orca writes the entire object with two-space indentation. Replace the four bytes of
  * outer braces/newlines with the two bytes between fields (comma and newline). */
@@ -15,7 +19,7 @@ export function fieldBytes(key: string, value: unknown): number {
 }
 
 export function percent(bytes: number, keys: number): number {
-  return Math.floor(100 * Math.max(bytes / 5242880, keys / 1024))
+  return Math.floor(100 * Math.max(bytes / FILE_LIMIT, keys / KEY_LIMIT))
 }
 
 /** The calendar checkpoints the size of cold history, excluding the day about to change.
@@ -41,6 +45,7 @@ export class Usage {
 
   get bytes(): number { return this.history + this.shared + 2 }
   get used(): number { return percent(this.bytes, this.keysNow.size) }
+  get canResume(): boolean { return this.known && this.keysNow.size < KEY_LIMIT && this.bytes + RESUME_BYTES <= FILE_LIMIT }
   get historicalBytes(): number | undefined { return this.known ? this.history : undefined }
   get(key: string) { return this.raw.get(key) }
   keys() { return this.raw.keys() }
@@ -92,7 +97,7 @@ export class Usage {
     if (this.stale.size) return true
     this.known = true
     // Use the worker's reconciled counts, not a downgraded writer's partial calendar.
-    if (this.keysNow.has(DAYS_KEY) && this.bytes + 32 <= 5242880) await this.calendar({ ...this.index, ...days }, this.hot)
+    if (this.keysNow.has(DAYS_KEY) && this.bytes + 32 <= FILE_LIMIT) await this.calendar({ ...this.index, ...days }, this.hot)
     return false
   }
 
@@ -121,10 +126,18 @@ export class Usage {
       next.cold = cold
       if (hot && hot !== next.last) next.except = hot
     }
+    let size = fieldBytes(DAYS_KEY, next)
+    // Switching to a cold day may grow the checkpoint before a shrinking edit. The
+    // counter is optional: discard it rather than requiring space to make space.
+    if (this.bytes - (this.sizes.get(DAYS_KEY) ?? 0) + size > FILE_LIMIT) {
+      delete next.cold
+      delete next.except
+      size = fieldBytes(DAYS_KEY, next)
+    }
     await this.raw.set(DAYS_KEY, next)
     this.index = next
     this.hot = hot
-    this.remember(DAYS_KEY, fieldBytes(DAYS_KEY, next))
+    this.remember(DAYS_KEY, size)
     this.notify()
   }
 

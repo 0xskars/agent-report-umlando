@@ -4,7 +4,7 @@ import { choices, erase, inventory, plan, recover } from './cleanup'
 import { dayKey, newEntry, parseDays } from './model'
 import { Worklog } from './store'
 import { fieldBytes, percent, Usage } from './usage'
-import { confirmHtml, listHtml } from './ui/space'
+import { confirmHtml, listHtml, syncMonth } from './ui/space'
 
 type Data = Record<string, JsonValue>
 const bytes = (data: Data) => new TextEncoder().encode(JSON.stringify(data, null, 2)).length
@@ -117,6 +117,25 @@ test('the chooser lists older days oldest first, counts duplicate IDs once, sele
   const before = bytes(store.data)
   await erase(store, approved)
   assert.equal(before - bytes(store.data), approved.bytes)
+})
+
+test('selecting a month checks only its offered days, and individual changes update the mixed state', () => {
+  const html = listHtml([first, second, '2020-03-01'].map((day) => ({ day, count: 2, bytes: 400, damaged: false })))
+  assert.match(html, /Select February 2020[^]*2020-02-15[^]*2020-02-16[^]*<\/section><section>[^]*Select March 2020/)
+  const month = { checked: true, indeterminate: false }
+  const days = [{ checked: false }, { checked: false }]
+  syncMonth(month, days, true)
+  assert.deepEqual(days.map((d) => d.checked), [true, true])
+  days[0]!.checked = false
+  syncMonth(month, days, false)
+  assert.deepEqual(month, { checked: false, indeterminate: true })
+  assert.deepEqual(days.map((d) => d.checked), [false, true])
+  days[0]!.checked = true
+  syncMonth(month, days, false)
+  assert.deepEqual(month, { checked: true, indeterminate: false })
+  month.checked = false
+  syncMonth(month, days, true)
+  assert.deepEqual(days.map((d) => d.checked), [false, false])
 })
 
 test('at both hard limits the calendar marker fits and a stop after any write finishes the day without touching other days', async () => {

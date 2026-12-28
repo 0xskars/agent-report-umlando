@@ -45,7 +45,7 @@ export const GUIDE_SECTIONS: readonly Section[] = [
       'Waiting time does not count. A new run starts a new entry. Click one for details and the agent and session, when known.',
       'The **Today** card counts the day’s entries, projects and active time; **Summarize** asks the agent of the focused workspace to write it up (a working one takes it after what it is doing), lets you pick when there are several, or starts one when there is none. **▾** beside it picks another session or a new one; hover **Asking…** to cancel.',
       'A written summary is a résumé per project: **Achieved**, **In progress**, **Done** and **To do**.',
-      'At **80% full** you’ll see a warning. When the log fills, new entries stop saving. Use {dots} → **Choose days to delete** to review older days and free space. Nothing is deleted for you. Retry refused reports and ask for reports to cover missed automatic entries.',
+      'At **80% full** you’ll see a warning. When the log fills, new entries stop saving. Remove individual entries or use {dots} → **Choose days to delete** to review older days or whole months. Nothing is deleted for you. When there’s room for a large report, logging resumes. Retry refused reports and ask for reports to cover missed automatic entries.',
       'Umlando stays light; {light} in the header matches Orca’s theme instead, and {auto} makes it light again.'
     ]
   },

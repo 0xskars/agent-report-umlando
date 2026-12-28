@@ -182,7 +182,21 @@ function scopeLabel(scope: Scope, day: string, project: string | null): string {
 export default function activate(orca: OrcaWorkerApi): void {
   let queue: Promise<unknown> = Promise.resolve()
   function serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = queue.then(fn)
+    const run = queue.then(async () => {
+      if (!full) return fn()
+      // Reconcile only after the complete operation, never between the projected
+      // calendar and the actual part, or just because a smaller write succeeded.
+      const before = usage.bytes
+      const measured = usage.historicalBytes !== undefined
+      const result = await fn()
+      if (full && usage.canResume && (!measured || usage.bytes < before)) {
+        full = false
+        if (warning === fullMessage) warning = ''
+        changed()
+        await usage.set(SERVER_KEY, discovery(warning ? 2 : 0)).catch(announce)
+      }
+      return result
+    })
     queue = run.catch(() => undefined)
     return run
   }
@@ -199,19 +213,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     const early = !dismissed && used >= 80
     return {
       kind: early ? 'early' : 'error',
-      text: [early ? `Your work log is ${used}% full. Free space in the Umlando panel.` : '', warning].filter(Boolean).join(' ')
+      text: [early ? `Your work log is ${used}% full.` : '', warning].filter(Boolean).join(' ')
     }
   }
   const updateStatus = (): void => {
     const { kind, text } = notice()
     const count = log.days[dayOf(Date.now())] ?? 0
     const label = kind === 'full' ? 'Work log full · Not saving' : kind === 'early' ? `Work log ${usage.used}% full` : text ? 'Work log error' : count ? `${count} today` : 'Worklog'
-    const tooltip = kind === 'full' ? `${text} Choose days to delete in the Umlando panel.` : text || `Umlando: ${count ? `${count} logged today` : 'nothing logged today'}`
+    const tooltip = kind === 'early' || kind === 'full' ? `${text} Free space in the Umlando panel.` : text || `Umlando: ${count ? `${count} logged today` : 'nothing logged today'}`
     void orca.host.call('statusBar.update', {
       id: STATUS_ITEM, text: label, tooltip: tooltip.slice(0, 256), visible: true
     }).catch((error: unknown) => orca.log(`Could not update the status bar item: ${message(error)}`))
   }
   const changed = (): void => {
+    if (usage.used >= 100) full = true
     if (usage.used < 80) dismissed = false
     const state = notice()
     if (lastNotice === state.text) return
@@ -297,7 +312,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Stores an entry on its day, adding it when new; keeps the calendar's count right. */
   const putEntry = async (entry: Entry, opening?: Live): Promise<string> => {
     await opened()
-    if (notice().kind === 'full') throw new Error(fullMessage)
+    if (full && !(await log.load(entry.day)).some((e) => e.id === entry.id)) throw new Error(fullMessage)
     await log.put(entry, opening).catch(warn)
     updateStatus()
     if (entry.project && entry.endedAt !== null) {
@@ -625,11 +640,13 @@ export default function activate(orca: OrcaWorkerApi): void {
         unwatch(summaryKey(p.scope, p.name))
         await removeLog(p)
       }
-      full = false
       warning = ''
       dismissed = false
       await opened()
-      if (!await usage.get(SERVER_KEY)) await save(SERVER_KEY, discovery(0))
+      // If the legacy log had no checkpoint, finish sizing the remaining days
+      // before letting a queued report observe the old refusal.
+      while (full && usage.historicalBytes === undefined && usage.used < 100) await usage.measureNext(log.days)
+      if (!await usage.get(SERVER_KEY)) await save(SERVER_KEY, discovery(full ? 1 : 0))
       changed()
       updateStatus()
       return { bytes: approved.bytes }
@@ -1023,14 +1040,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   const publishServer = (): Promise<void> => serial(async () => {
     if (!openingLog) return
     const previous = record(await orca.storage.get(SERVER_KEY).catch(announce)).failure
-    if (!warning && previous) {
-      full = previous === 1
-      warning = full ? fullMessage : 'A work log write failed. Check the plugin log for details.'
-      changed()
+    if (previous === 1 && !full) {
+      // A legacy calendar has no byte checkpoint yet. Resolve a pending refusal
+      // before answering the first report, not from a partially measured total.
+      while (usage.historicalBytes === undefined && usage.used < 100) await usage.measureNext(log.days)
+      full = !usage.canResume
     }
+    if (!warning && previous === 2) warning = 'A work log write failed. Check the plugin log for details.'
+    changed()
     updateStatus()
     // Refusing the discovery record must not take down the running MCP server or prevent shutdown.
-    await save(SERVER_KEY, discovery(warning ? (full ? 1 : 2) : 0)).catch(() => undefined)
+    await save(SERVER_KEY, discovery(full ? 1 : warning ? 2 : 0)).catch(() => undefined)
   })
   const listening = serve(options.port, (msg) => answer(msg, tools, VERSION)).then(
     async (endpoint) => {

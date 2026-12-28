@@ -271,7 +271,7 @@ test('the early warning goes to both views and the status bar, not agents; dismi
     await until(async () => record(await w.request('log.warning')).kind === 'early', 'usage warning')
     const broadcast = w.posts.find((p) => p.event === 'log.warning' && record(p.payload).kind === 'early')!
     assert.equal(broadcast.panel, undefined)
-    assert.match(String(record(broadcast.payload).text), /80% full.*Umlando panel/)
+    assert.equal(record(broadcast.payload).text, 'Your work log is 80% full.')
     assert.match(String(record(w.host.callsOf('statusBar.update').at(-1)).tooltip), /80% full.*Umlando panel/)
     assert.equal((await call(url, 'report', { title: 'Just work' })).text, `Logged \"Just work\" on ${dayOf(Date.now())}.`)
     await w.request('log.dismiss')

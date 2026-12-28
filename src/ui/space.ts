@@ -16,10 +16,29 @@ function entries(n: number): string {
 const cancel = '<button class="link" type="button" value="cancel">Cancel</button>'
 
 export function listHtml(rows: DayRow[]): string {
-  const list = rows.map(({ day, bytes, count, damaged }) =>
-    `<label><input type="checkbox" value="${esc(day)}"><span>${esc(day)}${damaged ? '<small>Unreadable data</small>' : ''}</span><span>${entries(count)}</span><span>${size(bytes)}</span></label>`
-  ).join('')
-  return `<h2 id="space-title">Choose days to delete</h2>${list ? `<p>Today stays. To keep a written summary, open that day and use Copy beside More first.</p><div class="space-days">${list}</div><p role="status">No days selected</p>` : '<p>There are no older days to delete. Today stays.</p>'}<footer>${cancel}${list ? '<button class="link" type="button" value="review" disabled>Review</button>' : ''}</footer>`
+  let list = '', month = ''
+  for (const { day, bytes, count, damaged } of rows) {
+    if (day.slice(0, 7) !== month) {
+      if (month) list += '</section>'
+      month = day.slice(0, 7)
+      const label = new Date(`${day}T12:00:00`).toLocaleDateString('en', { month: 'long', year: 'numeric' })
+      list += `<section><label class="space-month"><input type="checkbox" name="month" aria-label="Select ${esc(label)}">${esc(label)}</label>`
+    }
+    list += `<label><input type="checkbox" name="day" value="${esc(day)}"><span>${esc(day)}${damaged ? '<small>Unreadable data</small>' : ''}</span><span>${entries(count)}</span><span>${size(bytes)}</span></label>`
+  }
+  return `<h2 id="space-title">Choose days to delete</h2>${list ? `<p>Pick days or whole months. Today stays. To keep a written summary, open that day and use Copy beside More first.</p><div class="space-days">${list}</section></div><p role="status">No days selected</p>` : '<p>There are no older days to delete. To free space today, delete individual entries from their menus.</p>'}<footer>${cancel}${list ? '<button class="link" type="button" value="review" disabled>Review</button>' : ''}</footer>`
+}
+
+/** The month controls only the offered days inside its section, never today. */
+export function syncMonth(month: Pick<HTMLInputElement, 'checked' | 'indeterminate'>, days: Iterable<Pick<HTMLInputElement, 'checked'>>, selectMonth: boolean): void {
+  let any = false, all = true
+  for (const day of days) {
+    if (selectMonth) day.checked = month.checked
+    any ||= day.checked
+    all &&= day.checked
+  }
+  month.checked = all
+  month.indeterminate = any && !all
 }
 
 function total(days: number, review: Review): string {
@@ -54,8 +73,12 @@ export function dayChooser(dialog: HTMLDialogElement) {
     dates = []
     review = null
   })
-  dialog.addEventListener('change', async () => {
-    const chosen = dates = [...dialog.querySelectorAll<HTMLInputElement>('input:checked')].map((input) => input.value)
+  dialog.addEventListener('change', async (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return
+    const section = event.target.closest('section')!
+    const month = section.querySelector<HTMLInputElement>('[name="month"]')!
+    syncMonth(month, section.querySelectorAll<HTMLInputElement>('[name="day"]'), event.target === month)
+    const chosen = dates = [...dialog.querySelectorAll<HTMLInputElement>('[name="day"]:checked')].map((input) => input.value)
     const button = dialog.querySelector<HTMLButtonElement>('[value="review"]')!
     const status = dialog.querySelector<HTMLElement>('[role="status"]')!
     button.disabled = true

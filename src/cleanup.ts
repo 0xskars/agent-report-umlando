@@ -117,7 +117,7 @@ export async function plan(store: Pick<Store, 'get'>, rows: Map<string, Day>, da
   }
   const changes: Data = {}
   const server = record(await store.get(SERVER_KEY))
-  if (server.failure === 1 || server.failure === 2) changes[SERVER_KEY] = { ...server as Data, failure: 0 }
+  if (server.failure === 2) changes[SERVER_KEY] = { ...server as Data, failure: 0 }
   for (const key of [PENDING_KEY, LIVE_KEY, GROUPING_KEY]) {
     const value = await store.get(key)
     if (!value) continue
