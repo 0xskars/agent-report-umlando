@@ -128,6 +128,48 @@ test('a report without a span becomes its own entry; a bad one comes back as a t
   assert.match(bad.text ?? '', /title is required/)
 })
 
+test('one refused calendar read on activation does not disable subsequent reports', async () => {
+  const day = dayOf(Date.now())
+  const entry = newEntry('keep', Date.now(), { title: 'Earlier work' })
+  const data: Record<string, JsonValue> = { [dayKey(day)]: [entry], days: { [day]: 1, last: day } }
+  let failed = false
+  workerModule.options.port = 0
+  const host = mockHost({ results: {
+    'storage.get': ({ key }: { key: string }) => {
+      if (key === 'days' && !failed) {
+        failed = true
+        throw new Error('Temporary read failure')
+      }
+      return { value: data[key] ?? null }
+    },
+    'storage.keys': () => ({ keys: Object.keys(data) }),
+    'storage.set': ({ key, value }: { key: string; value: JsonValue }) => {
+      data[key] = value
+      return { ok: true }
+    },
+    'statusBar.update': { ok: true }
+  } })
+  const w = worker = await mountWorker(workerModule, { host })
+  const url = await endpoint(w)
+  assert.ok(failed)
+  assert.match((await call(url, 'report', { title: 'Afterwards' })).text!, /Logged "Afterwards"/)
+  assert.deepEqual(await w.request('entries.days'), { [day]: 2 })
+  assert.deepEqual(data[dayKey(day)], [entry])
+})
+
+test('a damaged part warns by day in the panel and status bar while new reports and captures continue', async () => {
+  const day = dayOf(Date.now())
+  const bad = `${dayKey(day)}:1`
+  const w = await mount({}, { storage: { days: { [day]: 2, last: day }, [dayKey(day)]: [newEntry('old', Date.now())], [bad]: 'broken' } })
+  const url = await endpoint(w)
+  assert.match((await call(url, 'report', { title: 'New report' })).text!, /Logged "New report"/)
+  await w.emit('agent.status.changed', status('working'))
+  assert.equal(w.host.data().storage[bad], 'broken')
+  assert.deepEqual(await w.request('entries.days'), { [day]: 3 })
+  assert.ok(String(await w.request('log.warning')).includes(day))
+  assert.ok(String(record(w.host.callsOf('statusBar.update').at(-1)).tooltip).includes(day))
+})
+
 test('simultaneous MCP calls cross a part boundary with maximum-size fields intact, and automatic logging continues', async () => {
   const w = await mount()
   const url = await endpoint(w)

@@ -189,6 +189,8 @@ Orca gives the plugin 5 MiB in total and up to 1,024 keys, shared by reports, au
 
 **Work log full** means a write was refused. Umlando does not shorten or remove earlier entries to make space. The status bar and both views warn you, and agents get an error for reports that did not save. **Dismiss** acknowledges the warning, not the missing work. Save a copy of anything you want to keep before deleting entries yourself. At the key limit you need to empty a whole part or day. Retry refused reports after freeing space. Automatic events are not replayed; ask the agent to report any missing work.
 
+If a stored entry or part cannot be read, the warning names the day. Umlando leaves unreadable data in place, shows the rest of the day and continues logging.
+
 ## Privacy and data
 
 - Entries and summaries live in Umlando's own storage in Orca, on your machine.

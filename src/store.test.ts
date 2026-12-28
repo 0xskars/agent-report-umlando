@@ -1,5 +1,6 @@
 import type { JsonValue } from 'orca/host'
 import { assert, test } from 'orca/testing'
+import { gunzipSync } from 'node:zlib'
 import { groupEntries, preferences } from './grouping'
 import { dayKey, matches, newEntry, NO_FILTER, parseDays, type Entry } from './model'
 import { Worklog, readDay } from './store'
@@ -30,6 +31,70 @@ function storage(data: Record<string, JsonValue> = {}, snapshot?: (data: Record<
     }
   }
 }
+
+test('a malformed row never hides its neighbours or gets removed by an edit or deletion', async () => {
+  const bad = { id: 'report-1', startedAt: 'unknown', note: { text: 'Keep this too' } }
+  for (const part of [key, `${key}:1`]) {
+    const original = [report(1), bad, report(2), null]
+    const store = storage({ days: { [day]: 4, last: day }, [part]: original })
+    const warnings: string[] = []
+    const book = new Worklog(store, (text) => warnings.push(text))
+    await book.open()
+    assert.ok(warnings.some((s) => s.includes(day)))
+    await book.put(report(3))
+    assert.deepEqual(store.data[part], original)
+    assert.deepEqual(await readDay(store, day), [report(1), report(2), report(3)])
+    await book.put(report(1, 'Edited'))
+    await book.remove(report(2))
+    assert.deepEqual(await readDay(store, day), [report(1, 'Edited'), report(3)])
+    await book.remove(report(1))
+    const remaining = store.data[part]
+    const raw = typeof remaining === 'string'
+      ? JSON.parse(gunzipSync(Uint8Array.from(atob(remaining), (c) => c.charCodeAt(0))).toString())
+      : remaining
+    assert.deepEqual(raw, [bad, null])
+    assert.deepEqual(book.days, { [day]: 1 })
+  }
+})
+
+test('damaged parts are left untouched and do not block other parts, days or subsequent logging', async () => {
+  const corrupt = `${key}:2`
+  const store = storage({ [key]: [report(1)], [`${key}:1`]: 'not gzip', [corrupt]: '%%%invalid base64', days: { [day]: 3, last: day } })
+  const warnings: string[] = []
+  const book = new Worklog(store, (s) => warnings.push(s))
+  await book.open()
+  const other = newEntry('next', now + 86400000)
+  await book.put(other)
+  await book.put(report(2))
+  await book.put(report(1, 'Updated'))
+  assert.deepEqual(await book.load(other.day), [other])
+  const panel: string[] = []
+  assert.deepEqual(await readDay(store, day, (s) => panel.push(s)), [report(1, 'Updated'), report(2)])
+  assert.ok(panel.some((s) => s.includes(day)))
+  assert.ok(warnings.some((s) => s.includes(day)))
+  await book.remove(report(1))
+  assert.equal(store.data[corrupt], '%%%invalid base64')
+  assert.equal(store.data[`${key}:1`], 'not gzip')
+  assert.deepEqual(await book.load(day), [report(2)])
+})
+
+test('a one-off part read failure at startup is retried on the next read, without losing data', async () => {
+  const store = storage({ [key]: [report(1)], days: { [day]: 1, last: day } })
+  let failed = false
+  const book = new Worklog({ ...store, get: async (k) => {
+    if (k === key && !failed) {
+      failed = true
+      throw new Error('Temporary read error')
+    }
+    return store.get(k)
+  } })
+  await book.open()
+  assert.ok(failed)
+  assert.deepEqual(await book.load(day), [report(1)])
+  await book.put(report(2))
+  assert.deepEqual(book.days, { [day]: 2 })
+  assert.deepEqual(await readDay(store, day), [report(1), report(2)])
+})
 
 test('1,000 different ordinary reports fit one day, including all text after restart', async () => {
   const store = storage()

@@ -219,14 +219,29 @@ export default function activate(orca: OrcaWorkerApi): void {
     await announce(new Error(`View preferences were not saved: ${String(reason).slice(0, 200)}`))
     return null
   }))
-  const log = new Worklog(orca.storage)
-  const opened = log.open().catch(warn)
+  const log = new Worklog(orca.storage, (text) => {
+    orca.log(text)
+    if (full || warning === text) return
+    warning = text
+    orca.panels.post('log.warning', warning)
+    updateStatus()
+  })
+  // A failed index read must not poison every event until the next restart.
+  let openingLog: Promise<void> | undefined
+  const opened = (): Promise<void> => openingLog ??= log.open().then(async (opening) => {
+    if (!opening) return
+    const lives = await loadLives()
+    if (!lives.some((l) => l.entryId === opening.entryId)) await orca.storage.set(LIVE_KEY, [...lives, opening]).catch(announce)
+  }).catch((error: unknown) => {
+    openingLog = undefined
+    return warn(error)
+  })
   const loadDay = async (day: string): Promise<Entry[]> => {
-    await opened
+    await opened()
     return log.load(day)
   }
   orca.panels.handle('entries.days', () => serial(async () => {
-    await opened
+    await opened()
     return log.days
   }))
   orca.panels.handle('log.warning', () => warning)
@@ -242,7 +257,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** Stores an entry on its day, adding it when new; keeps the calendar's count right. */
   const putEntry = async (entry: Entry, opening?: Live): Promise<string> => {
-    await opened
+    await opened()
     await log.put(entry, opening).catch(warn)
     updateStatus()
     if (entry.project && entry.endedAt !== null) {
@@ -719,7 +734,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const newSessionAgent = async (): Promise<string> => {
     const setting = await orca.settings.get(AGENT_SETTING)
     if (typeof setting === 'string' && setting && setting !== AUTO_AGENT) return setting
-    await opened
+    await opened()
     const days = Object.keys(log.days).sort().reverse().slice(0, 30)
     for (const d of days) {
       const agent = (await loadDay(d)).sort((a, b) => b.startedAt - a.startedAt).find((e) => e.agent)?.agent
@@ -871,7 +886,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('guide.firstRun', () =>
     serial(async () => {
       if ((await orca.storage.get(GUIDE_SEEN_KEY)) === true) return { show: false }
-      await opened
+      await opened()
       const show = Object.keys(log.days).length === 0
       await save(GUIDE_SEEN_KEY, true)
       return { show }
@@ -885,11 +900,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // Closes spans that went quiet while Orca was away, drops summaries that never came, and looks again for those still due.
   serial(async () => {
-    const opening = await opened
-    if (opening) {
-      const lives = await loadLives()
-      if (!lives.some((l) => l.entryId === opening.entryId)) await save(LIVE_KEY, [...lives, opening])
-    }
+    await opened()
     const now = Date.now()
     await tidy(now)
     const pending = await loadPending()
@@ -900,7 +911,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }).catch((error: unknown) => orca.log(`Could not tidy open spans: ${message(error)}`))
 
   const publishServer = (): Promise<void> => serial(async () => {
-    const previous = record(await orca.storage.get(SERVER_KEY)).failure
+    const previous = record(await orca.storage.get(SERVER_KEY).catch(announce)).failure
     if (!warning && previous) {
       full = previous === 1
       warning = full ? fullMessage : 'A work log write failed. Check the plugin log for details.'

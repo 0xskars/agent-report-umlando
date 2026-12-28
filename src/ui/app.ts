@@ -128,9 +128,11 @@ const narrowed = (f: Filter, scoped = false): boolean => Boolean((!scoped && f.p
 export function startApp(mode: Mode): void {
   const errorBar = element('#error')
   const warningBar = element('#warning')
+  const warningText = element('#warning-text')
   const showWarning = (text: unknown): void => {
     warningBar.hidden = !text
-    element('#warning-text').textContent = typeof text === 'string' ? text : ''
+    warningText.textContent = typeof text === 'string' ? text : ''
+    if (text && errorBar.textContent === text) showError(null)
   }
   orca.plugin.on('log.warning', showWarning)
   element('#dismiss-warning').addEventListener('click', () => run(orca.plugin.request('log.dismiss')))
@@ -296,7 +298,7 @@ export function startApp(mode: Mode): void {
       entriesOf.set(d, [])
       return
     }
-    const value = await latest(dayKey(d), () => readDay(orca.storage, d))
+    const value = await latest(dayKey(d), () => readDay(orca.storage, d, showError))
     if (value !== STALE) entriesOf.set(d, value as Entry[])
   }
 
@@ -334,7 +336,7 @@ export function startApp(mode: Mode): void {
 
   function showError(message: string | null): void {
     errorBar.textContent = message ?? ''
-    errorBar.hidden = message === null
+    errorBar.hidden = message === null || message === warningText.textContent
   }
 
   /** Shows a refusal and reloads the day it was about. */
