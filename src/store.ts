@@ -40,7 +40,7 @@ async function pack(entries: JsonValue[]): Promise<string | null> {
   return btoa(binary)
 }
 
-async function readPart(store: Pick<Storage, 'get'>, key: string): Promise<Part> {
+export async function readPart(store: Pick<Storage, 'get'>, key: string): Promise<Part> {
   let value: unknown
   try {
     value = await store.get(key)
@@ -93,6 +93,8 @@ export class Worklog {
   async open(): Promise<Live | undefined> {
     const index = await this.store.get(DAYS_KEY)
     this.keys = new Set(await this.store.keys())
+    this.cached = undefined
+    for (const day of Object.keys(this.days)) delete this.days[day]
     Object.assign(this.days, parseDays(index))
     const last = record(index).last
     const recount = new Set<string>()
@@ -101,7 +103,7 @@ export class Worklog {
       const part = partOf(key)
       if (!part) continue
       // An older writer drops `last` and counts only its own array on any day it touches.
-      if (!this.days[part.day] || (!last && part.n && this.keys.has(dayKey(part.day)))) recount.add(part.day)
+      if (!this.days[part.day] || (!last && typeof record(index).cold !== 'number' && part.n && this.keys.has(dayKey(part.day)))) recount.add(part.day)
     }
     for (const day of recount) await this.load(day)
     // The process can stop after creating the span but before saving its live pointer.

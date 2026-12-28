@@ -64,7 +64,8 @@ async function call(url: string, name: string, args: unknown, headers: Record<st
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } })
   })
   if (response.status !== 200) return { status: response.status }
-  const body = (await response.json()) as { result: { content: { text: string }[]; isError?: boolean } }
+  const body = (await response.json()) as { result: { content: { text: string }[]; isError?: boolean }; error?: { message: string } }
+  if (body.error) return { status: 200, isError: true, text: body.error.message }
   return { status: 200, text: body.result.content[0]!.text, isError: body.result.isError }
 }
 
@@ -166,7 +167,7 @@ test('a damaged part warns by day in the panel and status bar while new reports 
   await w.emit('agent.status.changed', status('working'))
   assert.equal(w.host.data().storage[bad], 'broken')
   assert.deepEqual(await w.request('entries.days'), { [day]: 3 })
-  assert.ok(String(await w.request('log.warning')).includes(day))
+  assert.ok(String(record(await w.request('log.warning')).text).includes(day))
   assert.ok(String(record(w.host.callsOf('statusBar.update').at(-1)).tooltip).includes(day))
 })
 
@@ -237,24 +238,100 @@ test('full byte or key budgets refuse reports and captures visibly without touch
     }
     const reply = await call(url, 'report', { title: 'Does not fit' })
     assert.equal(reply.isError, true)
-    assert.match(reply.text!, /Work log full/)
-    assert.match(String(await w.request('log.warning')), /Free space/)
+    assert.match(reply.text!, /Report not saved.*work log is full.*user.*free space.*Umlando panel/)
+    assert.equal(record(await w.request('log.warning')).kind, 'full')
     await w.request('log.dismiss')
-    assert.equal(await w.request('log.warning'), '')
+    assert.equal(record(await w.request('log.warning')).kind, 'full')
     await w.emit('agent.status.changed', status('working'))
-    assert.match(String(w.posts.at(-1)?.payload), /Automatic entries/)
-    assert.match(String(await w.request('log.warning')), /Work log full/)
+    assert.match(String(record(w.posts.at(-1)?.payload).text), /New entries aren’t being saved/)
+    assert.equal(record(await w.request('log.warning')).kind, 'full')
     assert.ok(w.logs.some((line) => line.includes('Could not record an agent status')))
-    assert.equal(record(host.callsOf('statusBar.update').at(-1)).text, 'Work log full')
+    assert.match(String(record(host.callsOf('statusBar.update').at(-1)).text), /Work log full.*Not saving/)
     assert.deepEqual(data[dayKey(day)], [entry])
     assert.deepEqual(await w.request('entries.days'), { [day]: 1 })
     await w.deactivate()
     worker = await mountWorker(workerModule, { host })
     await endpoint(worker)
-    assert.match(String(await worker.request('log.warning')), /Work log full/)
+    assert.equal(record(await worker.request('log.warning')).kind, 'full')
     await worker.deactivate()
     worker = undefined
   }
+})
+
+test('the early warning goes to both views and the status bar, not agents; dismissal never hides a later refusal', async () => {
+  for (const limit of ['bytes', 'keys']) {
+    const storage: Record<string, JsonValue> = {}
+    if (limit === 'bytes') {
+      for (let i = 0; i < 17; i++) storage[`history:${i}`] = 'x'.repeat(247000)
+    } else {
+      for (let i = 0; i < 819; i++) storage[`history:${i}`] = 1
+    }
+    const w = await mount({}, { storage })
+    const url = await endpoint(w)
+    await until(async () => record(await w.request('log.warning')).kind === 'early', 'usage warning')
+    const broadcast = w.posts.find((p) => p.event === 'log.warning' && record(p.payload).kind === 'early')!
+    assert.equal(broadcast.panel, undefined)
+    assert.match(String(record(broadcast.payload).text), /80% full.*Umlando panel/)
+    assert.match(String(record(w.host.callsOf('statusBar.update').at(-1)).tooltip), /80% full.*Umlando panel/)
+    assert.equal((await call(url, 'report', { title: 'Just work' })).text, `Logged \"Just work\" on ${dayOf(Date.now())}.`)
+    await w.request('log.dismiss')
+    assert.equal(record(await w.request('log.warning')).text, '')
+    await w.request('view.refused', 'storage exceeds 5242880 bytes')
+    assert.equal(record(await w.request('log.warning')).kind, 'full')
+    assert.match((await call(url, 'report', { title: 'Blocked' })).text!, /Report not saved.*full.*Umlando panel/)
+    assert.deepEqual(today(w).map((row) => row.title), ['Just work'])
+    await w.deactivate()
+    worker = undefined
+  }
+})
+
+test('only the reviewing view can erase its selected older days once; reports queued behind the deletion survive', async () => {
+  const day = '2020-02-15', key = dayKey(day)
+  const row = newEntry('old', Date.parse(`${day}T12:00:00`))
+  const now = dayOf(Date.now())
+  const w = await mount({}, { storage: {
+    [key]: [row], [`${key}:1`]: 'unreadable', [dayKey(now)]: [newEntry('keep', Date.now())],
+    days: { [day]: 1, [now]: 1 }
+  } })
+  const url = await endpoint(w)
+  const panel = { panel: 'umlando' }
+  const list = await w.request('log.space', 'nonce', panel)
+  const post = w.posts.find((p) => p.event === 'log.ticket')!
+  const ticket = String(record(post.payload).ticket)
+  assert.ok(post.panel && ticket.length > 16 && !JSON.stringify(list).includes(ticket))
+  assert.ok(!JSON.stringify(list).includes(now))
+  await assert.rejects(w.request('log.delete', { ticket: 'forged' }, panel), /Open Choose/)
+  await assert.rejects(w.request('log.delete', { ticket }, { panel: 'elsewhere' }), /Open Choose/)
+  await assert.rejects(w.request('log.delete', { ticket }, panel), /Review the selected days/)
+  await assert.rejects(w.request('log.review', { ticket, dates: [now] }, panel), /selection changed/)
+  await assert.rejects(w.request('log.review', { ticket, dates: [] }, panel), /selection changed/)
+  assert.match((await call(url, 'log.delete', { ticket })).text!, /Unknown tool/)
+  const initial = record(await w.request('log.review', { ticket, dates: [day] }, panel))
+  assert.equal(initial.damaged, true)
+  const review = String(record(await w.request('log.review', { ticket, dates: [day] }, panel)).review)
+  await assert.rejects(w.request('log.delete', { ticket, review: String(initial.review) }, panel), /Review the selected days/)
+  assert.deepEqual(w.host.data().storage[key], [row])
+  await w.request('view.refused', 'storage exceeds the 1024-key limit')
+  const [, reply] = await Promise.all([w.request('log.delete', { ticket, review }, panel), call(url, 'report', { title: 'Arrived during deletion' })])
+  assert.match(reply.text!, /Logged/)
+  assert.equal(record(await w.request('log.warning')).text, '')
+  assert.equal(w.host.data().storage[key], undefined)
+  assert.equal(w.host.data().storage[`${key}:1`], undefined)
+  assert.deepEqual(await w.request('entries.days'), { [now]: 2 })
+  assert.ok(today(w).some((e) => e.title === 'Arrived during deletion'))
+  await assert.rejects(w.request('log.delete', { ticket, review }, panel), /Open Choose/)
+})
+
+test('an old day edited since review cannot be deleted with the stale confirmation', async () => {
+  const day = '2020-02-15', key = dayKey(day)
+  const w = await mount({}, { storage: { [key]: [newEntry('old', Date.parse(`${day}T12:00:00`))], days: { [day]: 1 } } })
+  await endpoint(w)
+  await w.request('log.space', 'nonce')
+  const ticket = String(record(w.posts.find((p) => p.event === 'log.ticket')?.payload).ticket)
+  const review = String(record(await w.request('log.review', { ticket, dates: [day] })).review)
+  await w.request('entries.update', { day, id: 'old', title: 'Edited since review' })
+  await assert.rejects(w.request('log.delete', { ticket, review }), /selection changed/)
+  assert.equal(stored(w, day)[0]!.title, 'Edited since review')
 })
 
 test('the server refuses browsers and unknown paths', async () => {

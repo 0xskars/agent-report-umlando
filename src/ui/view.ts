@@ -491,7 +491,7 @@ export function filterBarHtml(filter: Filter, lists: Partial<Record<FilterKey, s
   const held = [filter.agent, filter.kind, filter.session ? (sessionLabel ?? filter.session.slice(0, 8)) : null].filter((v): v is string => Boolean(v))
   const more = held.length
     ? pillHtml('more', esc(held.join(' · ')), '', true, lists.more ?? null, `Also: ${held.join(', ')}`)
-    : menuHtml('f-more', DOTS_ICON, lists.more ?? null, { className: 'pill pill-more is-quiet', ariaLabel: 'Agent, kind and session', title: 'Agent, kind and session', chevron: false })
+    : menuHtml('f-more', DOTS_ICON, lists.more ?? null, { className: 'pill pill-more is-quiet', ariaLabel: 'More filters and work log space', title: 'More filters and work log space', chevron: false })
   const several = [filter.project, filter.time, ...held].filter(Boolean).length > 1
   const clear = several ? '<button class="link filters-clear" type="button" data-action="clear-filter" data-key="all">Clear</button>' : ''
   return `${project}${time}${more}${clear}`

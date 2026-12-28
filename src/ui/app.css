@@ -159,6 +159,53 @@ body:not(.is-ready) .journal {
   font-size: 12px;
 }
 
+#warning.early {
+  background: color-mix(in srgb, var(--amber) 10%, var(--bg));
+  color: var(--amber);
+}
+
+#warning-text { display: block; }
+#warning button { margin: 4px 12px 0 0; }
+
+#space {
+  width: min(430px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+#space::backdrop { background: rgb(15 20 30 / 35%); }
+#space h2 { margin: 0; font-size: 15px; }
+#space p { color: var(--text-2); margin: 10px 0; }
+#space p.error, #space small { display: block; color: var(--danger); }
+#space footer { display: flex; align-items: center; gap: 16px; justify-content: end; margin-top: 16px; }
+#space button:disabled { color: var(--text-3); opacity: 0.7; }
+.space-delete { padding: 5px 10px; border-radius: var(--radius); background: var(--danger); color: var(--bg); }
+.space-days, .space-dates {
+  max-height: 45vh;
+  overflow-y: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+}
+.space-days label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.space-days label:hover { background: var(--hover); }
+.space-days label:has(:checked) { background: var(--accent-soft); }
+.space-days input { accent-color: var(--accent); }
+.space-days span:first-of-type { flex: 1; }
+.space-days span:last-child { min-width: 64px; text-align: right; color: var(--text-2); }
+
 .empty {
   margin: 0;
   padding: 28px 8px;

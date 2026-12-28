@@ -1,8 +1,11 @@
 // The work log's only writer: agent events, the MCP tools agents call and panel requests all land here.
 import type { HostParams, JsonValue } from 'orca/host'
 import { Worklog } from './store'
-import type { OrcaWorkerApi } from 'orca/worker'
-import { createHash } from 'node:crypto'
+import { choices, erase, inventory, plan, recover, unchanged, type Day } from './cleanup'
+import { Usage } from './usage'
+import { GROUPING_KEY } from './grouping'
+import type { OrcaWorkerApi, PanelCaller } from 'orca/worker'
+import { createHash, randomUUID } from 'node:crypto'
 import { ORGANIZE_MS } from './organize'
 import { organizer } from './organizer'
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
@@ -186,27 +189,52 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   let warning = ''
   let full = false
-  const fullMessage = 'Work log full (5 MiB or 1,024 keys). A write failed. Free space and retry. Automatic entries are not replayed.'
+  let dismissed = false
+  let lastNotice = ''
+  const fullMessage = 'Your work log is full. New entries aren’t being saved.'
+  const refused = 'Report not saved. The work log is full. The user needs to free space in the Umlando panel.'
+  const notice = () => {
+    const used = usage.used
+    if (full || used >= 100) return { kind: 'full', text: fullMessage }
+    const early = !dismissed && used >= 80
+    return {
+      kind: early ? 'early' : 'error',
+      text: [early ? `Your work log is ${used}% full. Free space in the Umlando panel.` : '', warning].filter(Boolean).join(' ')
+    }
+  }
   const updateStatus = (): void => {
+    const { kind, text } = notice()
     const count = log.days[dayOf(Date.now())] ?? 0
+    const label = kind === 'full' ? 'Work log full · Not saving' : kind === 'early' ? `Work log ${usage.used}% full` : text ? 'Work log error' : count ? `${count} today` : 'Worklog'
+    const tooltip = kind === 'full' ? `${text} Choose days to delete in the Umlando panel.` : text || `Umlando: ${count ? `${count} logged today` : 'nothing logged today'}`
     void orca.host.call('statusBar.update', {
-      id: STATUS_ITEM,
-      text: warning ? (full ? 'Work log full' : 'Work log error') : count ? `${count} today` : 'Worklog',
-      tooltip: warning || `Umlando: ${count ? `${count} logged today` : 'nothing logged today'}`,
-      visible: true
+      id: STATUS_ITEM, text: label, tooltip: tooltip.slice(0, 256), visible: true
     }).catch((error: unknown) => orca.log(`Could not update the status bar item: ${message(error)}`))
   }
+  const changed = (): void => {
+    if (usage.used < 80) dismissed = false
+    const state = notice()
+    if (lastNotice === state.text) return
+    lastNotice = state.text
+    orca.panels.post('log.warning', state)
+    updateStatus()
+  }
+  const usage = new Usage(orca.storage, changed)
+  orca.storage.onDidChange(({ key }) => {
+    if (key === GROUPING_KEY || key === 'ui') void serial(() => usage.preference(key)).catch(announce)
+  })
 
   // A panel may be closed when a capture fails. Reserve one digit in the server record for the next start.
+  // Store the port once, not also in a URL: the space saved pays for a legacy log's byte counter.
+  const discovery = (failure: number) => ({ port: server.port, listening: server.listening, failure, ...(server.error && { error: server.error }) })
   const announce = async (error: unknown): Promise<void> => {
     const reason = message(error)
-    full = /storage exceeds/i.test(reason)
+    full ||= /storage exceeds/i.test(reason)
     warning = full ? fullMessage : `Work log error: ${reason}`
-    orca.log(warning)
-    orca.panels.post('log.warning', warning)
-    updateStatus()
-    if (server.listening) {
-      await orca.storage.set(SERVER_KEY, { ...server, failure: full ? 1 : 2 })
+    orca.log(`${warning} (${reason})`)
+    changed()
+    if (server.listening && openingLog) {
+      await usage.set(SERVER_KEY, discovery(full ? 1 : 2))
         .catch((e: unknown) => orca.log(`Could not persist the warning: ${message(e)}`))
     }
   }
@@ -214,25 +242,35 @@ export default function activate(orca: OrcaWorkerApi): void {
     await announce(error)
     throw new Error(warning)
   }
-  const save = (key: string, value: JsonValue): Promise<void> => orca.storage.set(key, value).catch(warn)
+  const save = (key: string, value: JsonValue): Promise<void> => usage.set(key, value).catch(warn)
   orca.panels.handle('view.refused', (reason) => serial(async () => {
     await announce(new Error(`View preferences were not saved: ${String(reason).slice(0, 200)}`))
     return null
   }))
-  const log = new Worklog(orca.storage, (text) => {
+  const log = new Worklog(usage, (text) => {
     orca.log(text)
     if (full || warning === text) return
     warning = text
-    orca.panels.post('log.warning', warning)
-    updateStatus()
+    changed()
   })
   // A failed index read must not poison every event until the next restart.
   let openingLog: Promise<void> | undefined
-  const opened = (): Promise<void> => openingLog ??= log.open().then(async (opening) => {
+  let measuring: ReturnType<typeof setTimeout> | undefined
+  const measure = (): void => {
+    measuring = setTimeout(() => {
+      void serial(() => usage.measureNext(log.days)).then((more) => { if (more) measure() }, announce)
+    }, 0)
+  }
+  const opened = (): Promise<void> => openingLog ??= (async () => {
+    await recover(orca.storage)
+    await usage.start()
+    const opening = await log.open()
+    clearTimeout(measuring)
+    measure()
     if (!opening) return
     const lives = await loadLives()
-    if (!lives.some((l) => l.entryId === opening.entryId)) await orca.storage.set(LIVE_KEY, [...lives, opening]).catch(announce)
-  }).catch((error: unknown) => {
+    if (!lives.some((l) => l.entryId === opening.entryId)) await usage.set(LIVE_KEY, [...lives, opening]).catch(announce)
+  })().catch((error: unknown) => {
     openingLog = undefined
     return warn(error)
   })
@@ -244,12 +282,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     await opened()
     return log.days
   }))
-  orca.panels.handle('log.warning', () => warning)
+  orca.panels.handle('log.warning', () => notice())
   orca.panels.handle('log.dismiss', () => serial(async () => {
-    await save(SERVER_KEY, { ...server, failure: 0 })
+    if (notice().kind === 'full') return null
+    if (warning) await save(SERVER_KEY, discovery(0))
+    dismissed = true
     warning = ''
-    orca.panels.post('log.warning', '')
-    updateStatus()
+    changed()
     return null
   }))
   const loadLives = async (): Promise<Live[]> => parseLives(await orca.storage.get(LIVE_KEY))
@@ -258,12 +297,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Stores an entry on its day, adding it when new; keeps the calendar's count right. */
   const putEntry = async (entry: Entry, opening?: Live): Promise<string> => {
     await opened()
+    if (notice().kind === 'full') throw new Error(fullMessage)
     await log.put(entry, opening).catch(warn)
     updateStatus()
     if (entry.project && entry.endedAt !== null) {
       try {
         const projects = parseProjects(await orca.storage.get(PROJECTS_KEY))
-        if ((projects[entry.project] ?? 0) < entry.startedAt) await orca.storage.set(PROJECTS_KEY, { ...projects, [entry.project]: entry.startedAt })
+        if ((projects[entry.project] ?? 0) < entry.startedAt) await usage.set(PROJECTS_KEY, { ...projects, [entry.project]: entry.startedAt })
       } catch (error) {
         // The entry is durable: do not tell an agent to submit it twice.
         await announce(error)
@@ -533,6 +573,73 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (asked.file) await unlink(logFile(asked.file)).catch(() => undefined)
   }
 
+  type Selection = { panel: PanelCaller; ticket: string; rows: Map<string, Day>; dates: string[]; expires: number; review?: string }
+  const selections = new Map<string, Selection>()
+  const selection = (panel: PanelCaller, ticket: unknown): Selection => {
+    const current = selections.get(panel.id)
+    if (!current || current.panel.surface !== panel.surface || current.panel.contributionId !== panel.contributionId ||
+        current.ticket !== ticket || current.expires < Date.now()) throw invalid('Open Choose days to delete again.')
+    return current
+  }
+  orca.panels.handle('log.space', async (nonce, { panel, signal }) => {
+    if (typeof nonce !== 'string' || !nonce || nonce.length > 64) throw invalid('Open Choose days to delete in Umlando.')
+    await serial(opened)
+    const rows = await inventory(orca.storage, usage.changed)
+    if (signal.aborted) return []
+    for (const [id, s] of selections) if (s.expires < Date.now()) selections.delete(id)
+    const ticket = randomUUID()
+    selections.set(panel.id, { panel, ticket, rows, dates: [], expires: Date.now() + 10 * 60_000 })
+    // A dev request can supply an arbitrary panel ID. Never return the ticket in its response.
+    orca.panels.post('log.ticket', { nonce, ticket }, { panel: panel.id })
+    return choices(rows, dayOf(Date.now()))
+  })
+  orca.panels.handle('log.review', (input, { panel }) => serial(async () => {
+    const { ticket, dates } = record(input)
+    const current = selection(panel, ticket)
+    if (!Array.isArray(dates) || !dates.every(isDay)) throw invalid('Choose the days to delete.')
+    unchanged(usage, current.rows, dates, dayOf(Date.now()))
+    const { count, bytes, damaged, ambiguous } = await plan(orca.storage, current.rows, dates, usage.historicalBytes)
+    current.dates = dates
+    current.review = randomUUID()
+    return { count, bytes, damaged, ambiguous, review: current.review }
+  }))
+  orca.panels.handle('log.delete', (input, { panel }) => serial(async () => {
+    const { ticket, review } = record(input)
+    const { rows, dates, review: approvedReview } = selection(panel, ticket)
+    if (!approvedReview || approvedReview !== review) throw invalid('Review the selected days again.')
+    selections.delete(panel.id)
+    unchanged(usage, rows, dates, dayOf(Date.now()))
+    // The selection may have stayed open across a report. Never count its new IDs as orphans.
+    const refresh = new Set([...usage.changed].filter(([day, v]) => isDay(day) && rows.get(day)?.revision !== v).map(([day]) => day))
+    if (refresh.size) for (const [day, row] of await inventory(orca.storage, usage.changed, refresh)) rows.set(day, row)
+    const approved = await plan(orca.storage, rows, dates, usage.historicalBytes)
+    const cancelled = (await loadPending()).filter((p) => p.scope === 'day' && dates.includes(p.name))
+    selections.clear()
+    orca.panels.post('log.removing', dates)
+    // Never publish a new discovery record or reuse cached parts over an unfinished erase.
+    openingLog = undefined
+    clearTimeout(measuring)
+    try {
+      await erase(orca.storage, approved)
+      for (const p of cancelled) {
+        unwatch(summaryKey(p.scope, p.name))
+        await removeLog(p)
+      }
+      full = false
+      warning = ''
+      dismissed = false
+      await opened()
+      if (!await usage.get(SERVER_KEY)) await save(SERVER_KEY, discovery(0))
+      changed()
+      updateStatus()
+      return { bytes: approved.bytes }
+    } catch (error) {
+      return warn(error)
+    } finally {
+      orca.panels.post('log.removed', dates)
+    }
+  }))
+
   /** Removes an asked summary's pending item, after `keep` (in the same turn), then its poll and log file; null when none was asked for, or (with `at`) it was asked again since. */
   const takePending = async (scope: Scope, name: string, at?: number, keep?: (asked: Pending) => Promise<unknown>): Promise<Pending | null> => {
     const asked = await serial(async () => {
@@ -668,6 +775,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       const note = await putEntry(entry)
       const where = entry.project ?? entry.workspace
       return `Logged "${entry.title}"${where ? ` under ${where}` : ''} on ${entry.day}.${note}`
+    }).catch((error: unknown) => {
+      if (message(error) === fullMessage) throw new Error(refused)
+      throw error
     }),
     summary: async (args) => {
       const { scope, name, text } = record(args)
@@ -911,15 +1021,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   }).catch((error: unknown) => orca.log(`Could not tidy open spans: ${message(error)}`))
 
   const publishServer = (): Promise<void> => serial(async () => {
+    if (!openingLog) return
     const previous = record(await orca.storage.get(SERVER_KEY).catch(announce)).failure
     if (!warning && previous) {
       full = previous === 1
       warning = full ? fullMessage : 'A work log write failed. Check the plugin log for details.'
-      orca.panels.post('log.warning', warning)
+      changed()
     }
     updateStatus()
     // Refusing the discovery record must not take down the running MCP server or prevent shutdown.
-    await save(SERVER_KEY, { ...server, failure: warning ? (full ? 1 : 2) : 0 }).catch(() => undefined)
+    await save(SERVER_KEY, discovery(warning ? (full ? 1 : 2) : 0)).catch(() => undefined)
   })
   const listening = serve(options.port, (msg) => answer(msg, tools, VERSION)).then(
     async (endpoint) => {
@@ -938,6 +1049,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   stopAll = async () => {
     clearInterval(timer)
+    clearTimeout(measuring)
     for (const w of watchers.values()) clearTimeout(w.timer)
     watchers.clear()
     await stopOrganizer()

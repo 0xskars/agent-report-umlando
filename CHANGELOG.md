@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Busy days keep accepting reports and automatic entries past the old 256 KiB daily limit. Existing logs open without a migration.
-- If Orca refuses a write, the panel and status bar warn you. Refused reports return an error to the agent. No old work is discarded to make space.
+- The panel, worklog tab and status bar warn you at 80% full. At the limit, logging stops and agents hear which reports didn’t save. **⋯ → Choose days to delete** shows how much space your selection frees before you confirm. Nothing is deleted automatically.
 
 ## [0.2.1] - 2026-12-16
 

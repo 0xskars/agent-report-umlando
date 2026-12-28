@@ -187,9 +187,14 @@ Days are `YYYY-MM-DD`. Invalid input fails with `invalid_params` and says what t
 
 Orca gives the plugin 5 MiB in total and up to 1,024 keys, shared by reports, automatic entries, summaries and preferences. New entries are compressed in parts so a day can grow beyond the 256 KiB limit on one value. Older entries need no conversion. Version 0.2.1 cannot see the new parts: if you switch back, update again to see both versions’ entries together.
 
-**Work log full** means a write was refused. Umlando does not shorten or remove earlier entries to make space. The status bar and both views warn you, and agents get an error for reports that did not save. **Dismiss** acknowledges the warning, not the missing work. Save a copy of anything you want to keep before deleting entries yourself. At the key limit you need to empty a whole part or day. Retry refused reports after freeing space. Automatic events are not replayed; ask the agent to report any missing work.
+At **80%** of either limit the panel, worklog tab and status bar show how full the log is. Logging continues. **Dismiss** hides the early warning, not the full one. When the log fills, new entries stop saving. Agents get an error for reports that did not save. Umlando never shortens or deletes old work to make room.
 
-If a stored entry or part cannot be read, the warning names the day. Umlando leaves unreadable data in place, shows the rest of the day and continues logging.
+1. Open **⋯ → Choose days to delete** beside the time filter, or use the warning. The oldest days come first. Today is never offered, and nothing is selected for you.
+2. Save anything you need first. To keep a written summary, open that day and use **Copy** beside **More**. This copies the summary, not the entries.
+3. Select days and check the space you’ll free. **Review** shows the days and entry count. Confirm only if you’re sure: this deletes their entries, daily summaries and related grouping choices and can’t be undone. Weekly and project summaries stay. An interrupted deletion finishes on the next start.
+4. Logging resumes without a restart. Retry refused reports. Automatic events aren’t replayed; ask the agent to report any missing work.
+
+If a stored entry or part cannot be read, the warning names the day. Umlando shows the rest and leaves unreadable data in place unless you confirm deletion of that day. The count then covers only readable entries, but the space includes unreadable data too. When another unreadable day might own some grouping choices, Umlando keeps those choices until it can tell which entries remain.
 
 ## Privacy and data
 

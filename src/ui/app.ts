@@ -29,6 +29,7 @@ import { parseCheck } from '../update'
 import { addMonths, dayLabel, dayName, isSpan, minuteOfDay, monthOf, spanDays, spanTitle, stepSpan, weekStrip } from './calendar'
 import { AGENT_BRIEF, guideHtml, guideNavHtml, NO_CHECK, type UpdateView } from './guide'
 import { esc } from './html'
+import { dayChooser } from './space'
 import { morphTo, repaint } from './paint'
 import {
   askHtml,
@@ -79,7 +80,8 @@ const UI_KEY = 'ui'
 function parseServer(value: unknown): ServerInfo | null {
   const r = record(value)
   if (typeof r.listening !== 'boolean') return null
-  return { url: typeof r.url === 'string' ? r.url : '', listening: r.listening, error: typeof r.error === 'string' ? r.error : null }
+  const url = typeof r.url === 'string' ? r.url : r.listening && typeof r.port === 'number' ? `http://127.0.0.1:${r.port}/mcp` : ''
+  return { url, listening: r.listening, error: typeof r.error === 'string' ? r.error : null }
 }
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -129,8 +131,16 @@ export function startApp(mode: Mode): void {
   const errorBar = element('#error')
   const warningBar = element('#warning')
   const warningText = element('#warning-text')
-  const showWarning = (text: unknown): void => {
+  const dialog = element<HTMLDialogElement>('#space')
+  const choose = dayChooser(dialog)
+  const free = element('#free-space')
+  free.addEventListener('click', choose)
+  const showWarning = (value: unknown): void => {
+    const { text, kind } = record(value)
     warningBar.hidden = !text
+    warningBar.classList.toggle('early', kind === 'early')
+    free.hidden = kind !== 'early' && kind !== 'full'
+    element('#dismiss-warning').hidden = kind === 'full'
     warningText.textContent = typeof text === 'string' ? text : ''
     if (text && errorBar.textContent === text) showError(null)
   }
@@ -292,9 +302,25 @@ export function startApp(mode: Mode): void {
     }
   }
 
+  const removing = new Set<string>()
+  orca.plugin.on('log.removing', (dates) => {
+    if (!Array.isArray(dates)) return
+    for (const d of dates) if (typeof d === 'string') {
+      removing.add(d)
+      reads.delete(dayKey(d))
+      entriesOf.delete(d)
+    }
+    render()
+  })
+  orca.plugin.on('log.removed', () => {
+    removing.clear()
+    after(loadDays())
+  })
+
   async function loadDay(d: string): Promise<void> {
     // Days with nothing logged need no read.
-    if (!days[d]) {
+    if (!days[d] || removing.has(d)) {
+      reads.delete(dayKey(d))
       entriesOf.set(d, [])
       return
     }
@@ -407,7 +433,11 @@ export function startApp(mode: Mode): void {
     const f = filterNow()
     if (name === 'f-project') return projectItems(projectNames(), f)
     if (name === 'f-time') return timeItems(f, day === today, minuteOfDay(now, today))
-    if (name === 'f-more') return moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
+    if (name === 'f-more') {
+      const more = moreItems(rangeFor(day).flatMap(entriesFor), f, sessionLabel())
+      more.items.push({ value: 'space', label: 'Choose days to delete', divider: true })
+      return more
+    }
     if (name === 'summary') return targets ? summaryItems(targets) : { items: [], current: [] }
     if (name === 'organizer') return { items: SUMMARY_AGENTS.map((agent) => ({ value: agent, label: agent, group: 'New session' })), current: [] }
     const entry = findEntry(currentId())
@@ -952,6 +982,11 @@ export function startApp(mode: Mode): void {
     }
     if (name.startsWith('f-')) {
       menu = null
+      if (name === 'f-more' && value === 'space') {
+        render()
+        void choose()
+        return
+      }
       pickFilter(name, value)
       focusTrigger(name)
       return
@@ -1226,6 +1261,7 @@ export function startApp(mode: Mode): void {
   })
 
   document.addEventListener('keydown', (event) => {
+    if (dialog.open) return
     if (menu && menuKey(event)) return
     if (isTyping(event.target) || event.isComposing) return
     // Cmd+[ and Cmd+] (Ctrl elsewhere): back and forward in the sidebar.
