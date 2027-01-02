@@ -32,7 +32,7 @@ orca plugin test .                              # unit tests (*.test.ts)
 orca plugin release-entry .                     # the catalog entry builds
 ```
 
-`orca plugin check .` also renders the panel and the large view; it needs the Orca app, so run it locally.
+`orca plugin check .` also checks the custom editor locally. It doesn’t open Orca or render Umlando’s HTML views.
 
 ## Code map
 

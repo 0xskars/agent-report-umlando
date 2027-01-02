@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- CI can run the plugin checks again with Orca 1.4.325 and newer. Checks now use Orca 1.4.329. Installed copies of Umlando are unaffected.
+
 ## [0.2.2] - 2026-12-28
 
 ### Fixed
